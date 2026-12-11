@@ -90,13 +90,18 @@ const CSS = `
 }
 
 .lbds-list {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   flex: 1;
-  flex-direction: column;
   gap: 8px;
+  align-content: start;
   min-height: 0;
   padding: 12px 16px;
   overflow: auto;
+}
+
+.lbds-list > :not(.lbds-card) {
+  grid-column: 1 / -1;
 }
 
 .lbds-card {
@@ -153,7 +158,7 @@ const CSS = `
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: auto;
 }
 
 .lbds-dialog h3.lbds-dialog-title {
