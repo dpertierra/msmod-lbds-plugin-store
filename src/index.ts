@@ -4,6 +4,7 @@ import { PANEL_ID, registerStorePanel } from "./panel.js";
 import type { StorePanel } from "./panel.js";
 import { createStore } from "./store.js";
 import type { Store } from "./store.js";
+import { removeStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 let panel: StorePanel | null = null;
@@ -18,6 +19,9 @@ export function activate(ctx: ModContext): void {
 }
 
 export function deactivate(): void {
+  if (typeof document !== "undefined") {
+    removeStyles(document);
+  }
   panel?.dispose();
   panel = null;
 }

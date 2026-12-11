@@ -1,6 +1,6 @@
-const STYLE_ID = "lbds-store-styles";
+export const STYLE_ID = "lbds-store-styles";
 
-const CSS = `
+export const CSS = `
 .lbds-store {
   display: flex;
   flex-direction: column;
@@ -194,13 +194,20 @@ const CSS = `
 }
 `;
 
-/** Injects the panel stylesheet once per document. */
+/** Injects the panel stylesheet, refreshing it when it is out of date. */
 export function ensureStyles(doc: Document): void {
-  if (doc.getElementById(STYLE_ID) !== null) {
-    return;
+  let style = doc.getElementById(STYLE_ID);
+  if (style === null) {
+    style = doc.createElement("style");
+    style.id = STYLE_ID;
+    doc.head.append(style);
   }
-  const style = doc.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = CSS;
-  doc.head.append(style);
+  if (style.textContent !== CSS) {
+    style.textContent = CSS;
+  }
+}
+
+/** Removes the panel stylesheet from the document, if present. */
+export function removeStyles(doc: Document): void {
+  doc.getElementById(STYLE_ID)?.remove();
 }

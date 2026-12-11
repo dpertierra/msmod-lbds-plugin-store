@@ -1,0 +1,56 @@
+// @vitest-environment happy-dom
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { CSS, STYLE_ID, ensureStyles, removeStyles } from "../src/styles.js";
+
+function styleElements(): HTMLStyleElement[] {
+  return Array.from(document.querySelectorAll<HTMLStyleElement>(`#${STYLE_ID}`));
+}
+
+afterEach(() => {
+  removeStyles(document);
+});
+
+describe("ensureStyles", () => {
+  it("replaces the stylesheet of an older version without duplicating it", () => {
+    const old = document.createElement("style");
+    old.id = STYLE_ID;
+    old.textContent = ".lbds-store { display: block; }";
+    document.head.append(old);
+
+    ensureStyles(document);
+
+    const styles = styleElements();
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toBe(CSS);
+  });
+
+  it("creates the stylesheet when it is missing", () => {
+    ensureStyles(document);
+
+    const styles = styleElements();
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toBe(CSS);
+  });
+
+  it("leaves the stylesheet untouched when it is already current", () => {
+    ensureStyles(document);
+    const style = styleElements()[0];
+
+    ensureStyles(document);
+
+    expect(styleElements()).toHaveLength(1);
+    expect(styleElements()[0]).toBe(style);
+  });
+});
+
+describe("removeStyles", () => {
+  it("removes the stylesheet", () => {
+    ensureStyles(document);
+
+    removeStyles(document);
+
+    expect(styleElements()).toHaveLength(0);
+  });
+});
