@@ -1,0 +1,94 @@
+export const API_URL = "https://api.labasedesky.es";
+
+export const CONNECTION_ERROR =
+  "No se ha podido conectar. Comprueba tu conexión e inténtalo otra vez.";
+
+export type ApiResult<T> =
+  | { ok: true; status: number; data: T }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      fields: Record<string, string>;
+    };
+
+export interface ApiRequestOptions {
+  method?: string;
+  token?: string | null;
+  json?: unknown;
+  form?: FormData;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function errorFields(body: unknown): Record<string, string> {
+  if (!isRecord(body) || !isRecord(body["fields"])) {
+    return {};
+  }
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(body["fields"])) {
+    if (typeof value === "string") {
+      fields[key] = value;
+    }
+  }
+  return fields;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<ApiResult<T>> {
+  const headers: Record<string, string> = {};
+  if (options.token !== undefined && options.token !== null && options.token !== "") {
+    headers["Authorization"] = `Bearer ${options.token}`;
+  }
+
+  let body: string | FormData | undefined;
+  if (options.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(options.json);
+  } else if (options.form !== undefined) {
+    body = options.form;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body,
+      credentials: "omit",
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: CONNECTION_ERROR,
+      fields: {},
+    };
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const error =
+      isRecord(data) && typeof data["error"] === "string"
+        ? data["error"]
+        : CONNECTION_ERROR;
+    return {
+      ok: false,
+      status: response.status,
+      error,
+      fields: errorFields(data),
+    };
+  }
+
+  return { ok: true, status: response.status, data: data as T };
+}
