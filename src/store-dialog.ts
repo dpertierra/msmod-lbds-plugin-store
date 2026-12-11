@@ -1,4 +1,5 @@
 import { mountStoreView } from "./store-view.js";
+import { mountSubmitView } from "./submit-view.js";
 import type { Store } from "./store.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
@@ -20,23 +21,6 @@ const TAB_TITLES: Record<StoreTab, string> = {
   store: "Tienda",
   submit: "Enviar",
 };
-
-function mountSubmit(panel: HTMLElement): ActiveView {
-  const doc = panel.ownerDocument;
-  const empty = doc.createElement("p");
-  empty.className = "ms-empty";
-  empty.textContent = "Aquí podrás enviar tus recursos al catálogo.";
-  panel.append(empty);
-
-  return {
-    dispose(): void {
-      panel.replaceChildren();
-    },
-    requestClose(): boolean {
-      return true;
-    },
-  };
-}
 
 export function createStoreDialog(
   ctx: ModContext,
@@ -93,7 +77,11 @@ export function createStoreDialog(
     panelHost = panel;
 
     activeView =
-      tab === "store" ? mountStoreView(ctx, store, panel) : mountSubmit(panel);
+      tab === "store"
+        ? mountStoreView(ctx, store, panel)
+        : mountSubmitView(ctx, store, panel, () => {
+            closeHandle?.close();
+          });
     return true;
   }
 

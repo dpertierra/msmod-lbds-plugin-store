@@ -1,0 +1,411 @@
+// @vitest-environment happy-dom
+
+import { inspectZip } from "@la-base-de-sky/catalog-core";
+import type { CatalogIndex } from "@la-base-de-sky/catalog-schema";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { SESSION_KEY } from "../src/account.js";
+import type { Session } from "../src/account.js";
+import { createModProjectFs } from "../src/project-fs.js";
+import type { Store, StoreSnapshot } from "../src/store.js";
+import { mountSubmitView } from "../src/submit-view.js";
+import { removeStyles } from "../src/styles.js";
+import type { ModContext } from "../src/vendor/mod-api.js";
+import { createFakeFs } from "./fake-fs.js";
+import type { FakeFs } from "./fake-fs.js";
+
+const SESSION: Session = {
+  token: "token-123",
+  account: {
+    user: { username: "diego", name: "Diego", avatar_url: "" },
+    discord: null,
+  },
+};
+
+const PLUGIN_FILES = {
+  "Plugins/Mi plugin/meta.txt":
+    "Name = Mi plugin\nVersion = 1.2.0\nCredits = Uno, Dos\n",
+  "Plugins/Mi plugin/script.rb": "puts 'hola'\n",
+};
+
+function response(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+function snapshot(gameRoot: string | null): StoreSnapshot {
+  return {
+    gameRoot,
+    projectName: "Proyecto",
+    isLbdsProject: true,
+    lbdsVersion: "21.1",
+    projectState: null,
+    projectStateError: null,
+    catalog: null as CatalogIndex | null,
+    catalogError: null,
+    loading: false,
+    loaded: true,
+  };
+}
+
+interface Fake {
+  ctx: ModContext;
+  storage: Map<string, unknown>;
+  closeDialog: () => void;
+  closeCalls: () => number;
+}
+
+function createFake(initialSession: Session | null): Fake {
+  const storage = new Map<string, unknown>();
+  if (initialSession !== null) {
+    storage.set(SESSION_KEY, initialSession);
+  }
+  let closes = 0;
+  const closeDialog = (): void => {
+    closes += 1;
+  };
+  const ctx = {
+    storage: {
+      async get<T>(key: string, fallback?: T): Promise<T | undefined> {
+        return (storage.get(key) as T | undefined) ?? fallback;
+      },
+      async set<T>(key: string, value: T): Promise<void> {
+        storage.set(key, value);
+      },
+      async delete(key: string): Promise<void> {
+        storage.delete(key);
+      },
+      async keys(): Promise<string[]> {
+        return [...storage.keys()];
+      },
+    },
+    ui: {
+      openUrl: vi.fn(async () => {}),
+      showConfirmDialog: vi.fn(async () => true),
+    },
+    editor: {
+      gameRoot: () => "/juego",
+      projectName: () => "Proyecto",
+    },
+    log: { warn(): void {} },
+  } as unknown as ModContext;
+  return { ctx, storage, closeDialog, closeCalls: () => closes };
+}
+
+function fakeStore(fs: FakeFs, gameRoot: string | null): Store {
+  return {
+    snapshot: snapshot(gameRoot),
+    fs: createModProjectFs(fs),
+    subscribe(): () => void {
+      return () => {};
+    },
+    async load(): Promise<void> {},
+    async reloadProjectState(): Promise<void> {},
+  } as unknown as Store;
+}
+
+async function settle(): Promise<void> {
+  for (let index = 0; index < 4; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+function buttonByText(
+  panel: HTMLElement,
+  text: string,
+): HTMLButtonElement | undefined {
+  return Array.from(panel.querySelectorAll<HTMLButtonElement>("button")).find(
+    (button) => button.textContent === text,
+  );
+}
+
+function setInput(
+  panel: HTMLElement,
+  selector: string,
+  value: string,
+): void {
+  const element = panel.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    selector,
+  );
+  if (element === null) {
+    throw new Error(`missing ${selector}`);
+  }
+  element.value = value;
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+async function choosePlugin(panel: HTMLElement): Promise<void> {
+  let picker: HTMLSelectElement | null = null;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    picker = panel.querySelector<HTMLSelectElement>("#ms-plugin-folder");
+    if (
+      picker !== null &&
+      Array.from(picker.options).some(
+        (option) => option.value === "Plugins/Mi plugin",
+      )
+    ) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  if (picker === null) {
+    throw new Error("missing plugin folder picker");
+  }
+  picker.value = "Plugins/Mi plugin";
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  removeStyles(document);
+  vi.unstubAllGlobals();
+});
+
+describe("mountSubmitView", () => {
+  it("shows the login view without a session", async () => {
+    const fake = createFake(null);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+
+    expect(panel.textContent).toContain(
+      "Para enviar recursos desde Maker Studio necesitas una cuenta de GitLab o de Discord.",
+    );
+    expect(buttonByText(panel, "Iniciar sesión")).toBeDefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    view.dispose();
+  });
+
+  it("fills name and credits from a plugin folder and sends a ZIP", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn(async () =>
+      response({ ok: true, issue_url: "https://gitlab.com/i/1" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+    expect(panel.textContent).toContain("Sesión iniciada como @diego.");
+
+    await choosePlugin(panel);
+
+    const name = panel.querySelector<HTMLInputElement>("#ms-name");
+    const credits = panel.querySelector<HTMLTextAreaElement>("#ms-credits");
+    expect(name?.value).toBe("Mi plugin");
+    expect(credits?.value).toBe("Uno\nDos");
+
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+
+    const send = buttonByText(panel, "Enviar");
+    expect(send).toBeDefined();
+    send?.click();
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.labasedesky.es/submissions");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer token-123");
+
+    const data = init.body as FormData;
+    const catalog = JSON.parse(String(data.get("catalog"))) as Record<
+      string,
+      unknown
+    >;
+    expect(catalog["name"]).toBe("Mi plugin");
+    expect(data.get("turnstile")).toBeNull();
+
+    const zip = data.get("zip") as File;
+    expect(zip.name).toBe("mi-plugin.zip");
+    const bytes = new Uint8Array(await zip.arrayBuffer());
+    const inspection = inspectZip(bytes);
+    expect(inspection.ok).toBe(true);
+    if (inspection.ok) {
+      expect(inspection.plugins[0]?.name).toBe("Mi plugin");
+    }
+
+    expect(panel.textContent).toContain(
+      "Recurso enviado. El equipo de moderación lo revisará y te avisará.",
+    );
+    view.dispose();
+  });
+
+  it("paints a server error in the field it belongs to", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response(
+          {
+            ok: false,
+            error: "Revisa los campos marcados.",
+            fields: { name: "Ya hay un recurso con ese nombre." },
+          },
+          400,
+        ),
+      ),
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+    await choosePlugin(panel);
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    const name = panel.querySelector<HTMLInputElement>("#ms-name");
+    expect(name?.getAttribute("aria-invalid")).toBe("true");
+    const error = panel.querySelector<HTMLElement>(
+      '[data-error-for="name"]',
+    );
+    expect(error?.textContent).toBe("Ya hay un recurso con ese nombre.");
+    expect(error?.hidden).toBe(false);
+    expect(panel.querySelector(".ms-summary")?.textContent).toContain(
+      "Nombre: Ya hay un recurso con ese nombre.",
+    );
+    view.dispose();
+  });
+
+  it("clears the session and goes back to the login view on 401", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response(
+          {
+            ok: false,
+            error: "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+          },
+          401,
+        ),
+      ),
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+
+    const mode = panel.querySelector<HTMLSelectElement>("#ms-mode");
+    expect(mode).not.toBeNull();
+    if (mode !== null) {
+      mode.value = "version";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await settle();
+
+    expect(fake.storage.has(SESSION_KEY)).toBe(false);
+    expect(panel.textContent).toContain(
+      "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+    );
+    expect(buttonByText(panel, "Iniciar sesión")).toBeDefined();
+    view.dispose();
+  });
+
+  it("says there are no published resources when /my is empty", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          ok: true,
+          user: SESSION.account.user,
+          discord: null,
+          resources: [],
+        }),
+      ),
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+
+    const mode = panel.querySelector<HTMLSelectElement>("#ms-mode");
+    if (mode !== null) {
+      mode.value = "version";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await settle();
+
+    expect(panel.textContent).toContain(
+      "Todavía no tienes recursos publicados con esta cuenta.",
+    );
+    expect(buttonByText(panel, "Enviar versión")).toBeUndefined();
+    view.dispose();
+  });
+
+  it("asks before closing with unsaved changes and closes on confirm", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await settle();
+
+    setInput(panel, "#ms-name", "Algo escrito");
+    expect(view.requestClose()).toBe(false);
+
+    const confirm = (fake.ctx.ui.showConfirmDialog as unknown as {
+      mock: { calls: unknown[][] };
+    }).mock.calls[0]?.[0];
+    expect(confirm).toEqual({
+      title: "Descartar el envío",
+      message: "Si cierras, se pierde lo que has rellenado.",
+      confirmLabel: "Descartar",
+      cancelLabel: "Seguir editando",
+    });
+
+    await settle();
+    expect(fake.closeCalls()).toBe(1);
+    view.dispose();
+  });
+});

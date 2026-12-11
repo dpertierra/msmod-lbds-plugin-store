@@ -206,8 +206,8 @@ describe("createStoreDialog", () => {
     expect(storeTab?.getAttribute("aria-selected")).toBe("false");
     expect(submitTab?.getAttribute("aria-selected")).toBe("true");
     expect(body?.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
-    expect(body?.querySelector<HTMLElement>(".ms-empty")?.textContent).toBe(
-      "Aquí podrás enviar tus recursos al catálogo.",
+    expect(body?.querySelector<HTMLElement>(".ms-login-intro")?.textContent).toBe(
+      "Para enviar recursos desde Maker Studio necesitas una cuenta de GitLab o de Discord. Se inicia sesión en el navegador.",
     );
 
     dialog.dispose();
