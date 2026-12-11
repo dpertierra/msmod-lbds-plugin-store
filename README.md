@@ -1,3 +1,60 @@
 # LBDS Plugin Store
 
-Mod de Maker Studio para instalar plugins y recursos del catálogo de La Base de Sky.
+Mod del editor **Maker Studio** que trae el catálogo de [La Base de Sky](https://recursos.labasedesky.es) al proyecto abierto: instalar, actualizar, reparar y desinstalar plugins, gráficos y audio sin salir del editor.
+
+## Qué hace
+
+- Panel **Tienda LBDS** con todos los recursos del catálogo, buscables y filtrables.
+- Muestra el estado de cada recurso en tu proyecto: no instalado, instalado, instalado a mano o con actualización disponible.
+- Instala, actualiza, reinstala, repara y desinstala desde el propio panel.
+- Si una operación toca plugins, ofrece abrir el juego en modo debug para que se compilen.
+- Al arrancar el editor avisa, una sola vez por proyecto, de cuántas actualizaciones hay pendientes. El aviso lleva un botón **Ver** que abre la tienda.
+
+## Requisitos
+
+- **Maker Studio 1.12.0 o superior** (API de mods 1.0.5).
+- Un proyecto de **La Base de Sky**: con `Game.ini`, `Data/Scripts.rxdata` y carpeta `Plugins/`. El mod también comprueba la versión de LBDS del proyecto.
+
+## Cómo se usa
+
+Abre el panel desde **Mods → Tienda LBDS** o con el botón de la barra de herramientas.
+
+- La cabecera muestra el nombre del proyecto y la versión de LBDS detectada, y el botón **Actualizar lista** vuelve a leer el catálogo y el proyecto.
+- La barra de filtros tiene búsqueda por nombre, descripción, etiquetas y autores (sin distinguir mayúsculas ni tildes), un filtro por estado y otro por tipo.
+- Cada tarjeta indica el tipo, la versión, la descripción y el estado del recurso. Los botones disponibles dependen de ese estado: **Instalar**, **Actualizar a X**, **Reinstalar**, **Reparar instalación** o **Desinstalar**.
+- **Ver en la web** abre la ficha del recurso en el catálogo.
+- Mientras una operación está en marcha, los botones de acción del panel quedan desactivados. Los diálogos de confirmación y de progreso son los mismos pasos que usa la web del catálogo.
+- Al terminar una instalación o desinstalación que afecte a plugins, el diálogo ofrece **Ejecutar en modo debug**. Si el juego ya está abierto, hay que cerrarlo y volver a abrirlo.
+
+Si el proyecto abierto no es de La Base de Sky, el panel solo lo avisa y no muestra el catálogo.
+
+## Qué toca en el proyecto
+
+El mod escribe **solo** dentro de las carpetas del recurso que instala (`Plugins/<plugin>`, `Graphics/…`, `Audio/…`, `PBS/…`, etc.). Además guarda un registro de lo instalado en `Plugins/.instalados/`, con el nombre del recurso, la versión y la huella de cada archivo.
+
+Ese registro es lo que permite después actualizar, reparar o desinstalar sin tocar archivos ajenos. Antes de sobrescribir un archivo que ya existía, el mod avisa y deja elegir entre reemplazarlo, conservarlo o cancelar. No modifica mapas, datos ni scripts del proyecto.
+
+## Cómo compilarlo
+
+```sh
+npm ci
+npm run build
+```
+
+El resultado queda en `dist/`: `index.js` (un único archivo ESM con `catalog-core` y `catalog-schema` incluidos), `manifest.json` y este `README.md`.
+
+Para comprobar los tipos y las pruebas:
+
+```sh
+npm run typecheck
+npm test
+```
+
+## Cómo instalarlo a mano
+
+Copia la carpeta `dist/` completa como `com.dpertierra.lbds-plugin-store` en una de estas ubicaciones:
+
+- en el proyecto: `<proyecto>/Plugins/MakerStudio/003_Editor/Mods/com.dpertierra.lbds-plugin-store/`;
+- o global: `<APPDATA>/maker-studio/Mods/com.dpertierra.lbds-plugin-store/` (en Linux, `~/.local/share/maker-studio/Mods/` o la carpeta equivalente).
+
+La carpeta debe contener `manifest.json` en la raíz y `index.js` al lado. Después, recarga los mods desde el editor o vuelve a abrirlo.
