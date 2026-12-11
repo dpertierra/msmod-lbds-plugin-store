@@ -2,14 +2,12 @@ import { resourceStatus, runResourceAction, statusView } from "@la-base-de-sky/c
 import type { ActionKind, ProjectState } from "@la-base-de-sky/catalog-core";
 import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
-import { createDialogUi } from "./dialog.js";
+import { createSheetUi } from "./dialog.js";
 import { filterResources } from "./filters.js";
 import type { StatusFilter, TypeFilter } from "./filters.js";
 import { ensureStyles } from "./styles.js";
 import type { Store, StoreSnapshot } from "./store.js";
-import type { Disposable, ModContext } from "./vendor/mod-api.js";
-
-export const PANEL_ID = "lbds-store";
+import type { ModContext } from "./vendor/mod-api.js";
 
 const NOT_LBDS =
   "Este proyecto no es de La Base de Sky. La tienda solo funciona con proyectos de LBDS.";
@@ -24,13 +22,6 @@ const TYPE_LABELS: Record<ResourceType, string> = {
   audio: "Audio",
   external: "Herramienta externa",
 };
-
-const ICON =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/></svg>';
-
-export interface StorePanel {
-  dispose(): void;
-}
 
 function createButton(
   doc: Document,
@@ -96,10 +87,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function mount(ctx: ModContext, store: Store, host: HTMLElement): () => void {
+export function mountStoreView(
+  ctx: ModContext,
+  store: Store,
+  host: HTMLElement,
+): { dispose(): void; requestClose(): boolean } {
   const doc = host.ownerDocument;
   ensureStyles(doc);
   host.classList.add("lbds-store");
+  const sheet = createSheetUi(host);
 
   const filters = {
     query: "",
@@ -285,7 +281,7 @@ function mount(ctx: ModContext, store: Store, host: HTMLElement): () => void {
 
     actionBusy = true;
     render();
-    const ui = createDialogUi(ctx);
+    const ui = sheet;
     try {
       const outcome = await runResourceAction(
         {
@@ -402,51 +398,16 @@ function mount(ctx: ModContext, store: Store, host: HTMLElement): () => void {
     }
   }, 2000);
 
-  return () => {
-    unsubscribe();
-    clearInterval(timer);
-    host.classList.remove("lbds-store");
-    host.replaceChildren();
-  };
-}
-
-export function registerStorePanel(ctx: ModContext, store: Store): StorePanel {
-  let unmount: (() => void) | null = null;
-
-  const panel: Disposable = ctx.ui.registerPanel({
-    id: PANEL_ID,
-    title: "Tienda LBDS",
-    icon: ICON,
-    defaultPosition: "right",
-    defaultSize: { width: 520, height: 640 },
-    render(host: HTMLElement) {
-      unmount?.();
-      const cleanup = mount(ctx, store, host);
-      unmount = cleanup;
-      return () => {
-        cleanup();
-        if (unmount === cleanup) {
-          unmount = null;
-        }
-      };
-    },
-  });
-
-  const toolbar: Disposable | undefined = ctx.ui.registerToolbarButton?.({
-    id: "lbds-store-toolbar",
-    icon: ICON,
-    tooltip: "Tienda LBDS",
-    handler: () => {
-      ctx.ui.openPanel(PANEL_ID);
-    },
-  });
-
   return {
     dispose(): void {
-      unmount?.();
-      unmount = null;
-      toolbar?.dispose();
-      panel.dispose();
+      unsubscribe();
+      clearInterval(timer);
+      sheet.close();
+      host.classList.remove("lbds-store");
+      host.replaceChildren();
+    },
+    requestClose(): boolean {
+      return sheet.requestClose();
     },
   };
 }

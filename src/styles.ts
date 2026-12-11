@@ -1,6 +1,59 @@
 export const STYLE_ID = "lbds-store-styles";
 
 export const CSS = `
+.lbds-store-dialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.lbds-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lbds-tab {
+  appearance: none;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lbds-tab:hover {
+  color: var(--text-primary);
+}
+
+.lbds-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.lbds-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lbds-tabpanel {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lbds-tabpanel .lbds-store {
+  flex: 1;
+  min-height: 0;
+}
+
 .lbds-store {
   display: flex;
   flex-direction: column;
@@ -161,6 +214,20 @@ export const CSS = `
   margin-top: auto;
 }
 
+.lbds-sheet {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 24px 16px;
+  background: var(--bg-primary);
+  z-index: 1;
+}
+
+.lbds-sheet .lbds-dialog {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
 .lbds-dialog h3.lbds-dialog-title {
   margin: 0 0 12px;
   color: var(--text-primary);
@@ -194,7 +261,7 @@ export const CSS = `
 }
 `;
 
-/** Injects the panel stylesheet, refreshing it when it is out of date. */
+/** Injects the store stylesheet, refreshing it when it is out of date. */
 export function ensureStyles(doc: Document): void {
   let style = doc.getElementById(STYLE_ID);
   if (style === null) {
@@ -207,7 +274,7 @@ export function ensureStyles(doc: Document): void {
   }
 }
 
-/** Removes the panel stylesheet from the document, if present. */
+/** Removes the store stylesheet from the document, if present. */
 export function removeStyles(doc: Document): void {
   doc.getElementById(STYLE_ID)?.remove();
 }

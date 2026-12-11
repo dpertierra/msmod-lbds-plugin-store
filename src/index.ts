@@ -1,29 +1,56 @@
 import { resourceStatus } from "@la-base-de-sky/catalog-core";
 
-import { PANEL_ID, registerStorePanel } from "./panel.js";
-import type { StorePanel } from "./panel.js";
+import { ICON } from "./icon.js";
+import { createStoreDialog } from "./store-dialog.js";
+import type { StoreDialog } from "./store-dialog.js";
 import { createStore } from "./store.js";
 import type { Store } from "./store.js";
 import { removeStyles } from "./styles.js";
-import type { ModContext } from "./vendor/mod-api.js";
+import type { Disposable, ModContext } from "./vendor/mod-api.js";
 
-let panel: StorePanel | null = null;
+let dialog: StoreDialog | null = null;
+let menu: Disposable | null = null;
+let toolbar: Disposable | null = null;
 
 /** Game roots already checked since the mod loaded, so the toast shows once. */
 const announcedGameRoots = new Set<string>();
 
 export function activate(ctx: ModContext): void {
   const store = createStore(ctx);
-  panel = registerStorePanel(ctx, store);
+  dialog = createStoreDialog(ctx, store);
+
+  menu = ctx.menu.registerMenuItem({
+    menu: "Tools",
+    label: "Tienda LBDS…",
+    icon: ICON,
+    handler: () => {
+      dialog?.open();
+    },
+  });
+
+  toolbar =
+    ctx.ui.registerToolbarButton?.({
+      id: "lbds-store-toolbar",
+      icon: ICON,
+      tooltip: "Tienda LBDS",
+      handler: () => {
+        dialog?.open();
+      },
+    }) ?? null;
+
   void announceUpdates(ctx, store);
 }
 
 export function deactivate(): void {
+  menu?.dispose();
+  menu = null;
+  toolbar?.dispose();
+  toolbar = null;
+  dialog?.dispose();
+  dialog = null;
   if (typeof document !== "undefined") {
     removeStyles(document);
   }
-  panel?.dispose();
-  panel = null;
 }
 
 async function announceUpdates(ctx: ModContext, store: Store): Promise<void> {
@@ -56,7 +83,7 @@ async function announceUpdates(ctx: ModContext, store: Store): Promise<void> {
         action: {
           label: "Ver",
           onClick: () => {
-            ctx.ui.openPanel(PANEL_ID);
+            dialog?.open("store");
           },
         },
       });
