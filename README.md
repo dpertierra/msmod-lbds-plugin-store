@@ -4,9 +4,9 @@ Mod del editor **Maker Studio** que trae el catálogo de [La Base de Sky](https:
 
 ## Qué hace
 
-- Panel **Tienda LBDS** con todos los recursos del catálogo, buscables y filtrables.
+- Diálogo **Tienda LBDS** con todos los recursos del catálogo, buscables y filtrables.
 - Muestra el estado de cada recurso en tu proyecto: no instalado, instalado, instalado a mano o con actualización disponible.
-- Instala, actualiza, reinstala, repara y desinstala desde el propio panel.
+- Instala, actualiza, reinstala, repara y desinstala desde el propio diálogo.
 - Si una operación toca plugins, ofrece abrir el juego en modo debug para que se compilen.
 - Al arrancar el editor avisa, una sola vez por proyecto, de cuántas actualizaciones hay pendientes. El aviso lleva un botón **Ver** que abre la tienda.
 
@@ -17,16 +17,16 @@ Mod del editor **Maker Studio** que trae el catálogo de [La Base de Sky](https:
 
 ## Cómo se usa
 
-Abre el panel desde **Mods → Tienda LBDS** o con el botón de la barra de herramientas.
+Abre **Herramientas → Tienda LBDS…** o pulsa el botón **Tienda LBDS** de la barra de mods. También lo abre el botón **Ver** del aviso de actualizaciones. La tienda aparece en un diálogo grande con dos pestañas: **Tienda** y **Enviar** (esta última queda preparada para la siguiente versión).
 
 - La cabecera muestra el nombre del proyecto y la versión de LBDS detectada, y el botón **Actualizar lista** vuelve a leer el catálogo y el proyecto.
 - La barra de filtros tiene búsqueda por nombre, descripción, etiquetas y autores (sin distinguir mayúsculas ni tildes), un filtro por estado y otro por tipo.
 - Cada tarjeta indica el tipo, la versión, la descripción y el estado del recurso. Los botones disponibles dependen de ese estado: **Instalar**, **Actualizar a X**, **Reinstalar**, **Reparar instalación** o **Desinstalar**.
 - **Ver en la web** abre la ficha del recurso en el catálogo.
-- Mientras una operación está en marcha, los botones de acción del panel quedan desactivados. Los diálogos de confirmación y de progreso son los mismos pasos que usa la web del catálogo.
-- Al terminar una instalación o desinstalación que afecte a plugins, el diálogo ofrece **Ejecutar en modo debug**. Si el juego ya está abierto, hay que cerrarlo y volver a abrirlo.
+- Mientras una operación está en marcha, los botones de acción de la tienda quedan desactivados. Los pasos de confirmación y de progreso se dibujan dentro del propio diálogo, encima del contenido.
+- Al terminar una instalación o desinstalación que afecte a plugins, el último paso ofrece **Ejecutar en modo debug**. Si el juego ya está abierto, hay que cerrarlo y volver a abrirlo.
 
-Si el proyecto abierto no es de La Base de Sky, el panel solo lo avisa y no muestra el catálogo.
+Si el proyecto abierto no es de La Base de Sky, la tienda solo lo avisa y no muestra el catálogo.
 
 ## Qué toca en el proyecto
 
