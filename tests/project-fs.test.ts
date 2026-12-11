@@ -1,4 +1,8 @@
-import { detectProject, readProjectState } from "@la-base-de-sky/catalog-core";
+import {
+  detectProject,
+  listFilesRecursive,
+  readProjectState,
+} from "@la-base-de-sky/catalog-core";
 import { describe, expect, it } from "vitest";
 
 import { createModProjectFs } from "../src/project-fs.js";
@@ -31,6 +35,38 @@ describe("fake FsCtx", () => {
       fs.removeProjectDir("Plugins/Empty", { recursive: true }),
     ).resolves.toBeUndefined();
     expect(fs.hasDir("Plugins/Empty")).toBe(false);
+  });
+
+  it("returns an empty list for files and missing paths", async () => {
+    const fs = createFakeFs({ "Game.ini": "x" });
+
+    expect(await fs.listProjectDir("Game.ini")).toEqual([]);
+    expect(await fs.listProjectDir("missing")).toEqual([]);
+  });
+
+  it("throws when reading a folder as a file", async () => {
+    const fs = createFakeFs({ "Plugins/A/x.txt": "x" });
+
+    await expect(fs.readProjectFileBytes("Plugins/A")).rejects.toThrow();
+    await expect(fs.readProjectFile("Plugins/A")).rejects.toThrow();
+  });
+
+  it("refuses empty, absolute and parent-traversal project paths", async () => {
+    const fs = createFakeFs({ "Game.ini": "x" });
+    const paths = ["", "/etc/passwd", "C:\\Windows", "../secret"];
+
+    for (const path of paths) {
+      await expect(fs.projectExists(path)).rejects.toThrow();
+      await expect(fs.listProjectDir(path)).rejects.toThrow();
+      await expect(fs.readProjectFile(path)).rejects.toThrow();
+      await expect(fs.readProjectFileBytes(path)).rejects.toThrow();
+      await expect(
+        fs.writeProjectFileBytes(path, new Uint8Array()),
+      ).rejects.toThrow();
+      await expect(fs.removeProjectFile(path)).rejects.toThrow();
+      await expect(fs.removeProjectDir(path)).rejects.toThrow();
+      await expect(fs.projectMkdir(path)).rejects.toThrow();
+    }
   });
 });
 
@@ -76,7 +112,7 @@ describe("createModProjectFs", () => {
     expect(fs.hasFile("Plugins/a.txt")).toBe(false);
   });
 
-  it("lists the root and existing folders, and returns null otherwise", async () => {
+  it("returns null for the project root, which the mod API cannot list", async () => {
     const fs = createFakeFs({
       "Game.ini": "x",
       "Plugins/LBDS/meta.txt": "x",
@@ -84,14 +120,23 @@ describe("createModProjectFs", () => {
     });
     const adapter = createModProjectFs(fs);
 
-    expect(await adapter.listDir("")).toEqual([
-      "Data",
-      "Game.ini",
-      "Plugins",
-    ]);
+    expect(await adapter.listDir("")).toBeNull();
     expect(await adapter.listDir("Plugins")).toEqual(["LBDS"]);
-    expect(await adapter.listDir("missing")).toBeNull();
+  });
+
+  it("distinguishes files, empty folders and missing paths", async () => {
+    const fs = createFakeFs({
+      "Game.ini": "x",
+      "Plugins/Files/meta.txt": "x",
+      "Plugins/Empty/.keep": "",
+    });
+    const adapter = createModProjectFs(fs);
+    await fs.removeProjectFile("Plugins/Empty/.keep");
+
     expect(await adapter.listDir("Game.ini")).toBeNull();
+    expect(await adapter.listDir("Plugins/Empty")).toEqual([]);
+    expect(await adapter.listDir("Plugins/Missing")).toBeNull();
+    expect(await adapter.listDir("Plugins/Files")).toEqual(["meta.txt"]);
   });
 
   it("removes empty folders and ignores missing ones", async () => {
@@ -133,6 +178,27 @@ function createLbdsProject() {
     }),
   });
 }
+
+describe("core integration", () => {
+  it("walks the files of a manual install in another folder", async () => {
+    const fs = createFakeFs({
+      "Game.ini": "x",
+      "Data/Scripts.rxdata": "x",
+      "Plugins/[LBDS] X/meta.txt": "Name = X\nVersion = 1.0\n",
+      "Plugins/[LBDS] X/main.rb": "old",
+      "Plugins/[LBDS] X/Graphics/a.png": "png",
+      "Plugins/[LBDS] X/Empty/readme.txt": "x",
+    });
+    const adapter = createModProjectFs(fs);
+
+    expect(await listFilesRecursive(adapter, "Plugins/[LBDS] X")).toEqual([
+      "Plugins/[LBDS] X/Empty/readme.txt",
+      "Plugins/[LBDS] X/Graphics/a.png",
+      "Plugins/[LBDS] X/main.rb",
+      "Plugins/[LBDS] X/meta.txt",
+    ]);
+  });
+});
 
 describe("detectProject and readProjectState over the adapter", () => {
   it("detects an LBDS project and reads its state", async () => {

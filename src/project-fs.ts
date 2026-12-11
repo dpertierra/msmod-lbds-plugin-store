@@ -41,16 +41,35 @@ export function createModProjectFs(fs: FsCtx): ProjectFs {
     },
 
     async listDir(path: string): Promise<string[] | null> {
+      // The mod API refuses to list the project root ("" is an invalid path).
+      // Core never lists the root, so report it as "not a directory".
+      if (path === "") {
+        return null;
+      }
+
       let names: string[];
       try {
         names = await fs.listProjectDir(path);
       } catch {
+        // Absolute paths, ".." and permission errors.
         return null;
       }
-      if (path !== "" && !(await fs.projectExists(path))) {
+      if (names.length > 0) {
+        return names;
+      }
+      if (!(await fs.projectExists(path))) {
         return null;
       }
-      return names;
+
+      // `listProjectDir` returns an empty list both for an empty folder and for
+      // anything that is not a folder, and the mod API only returns names (no
+      // `is_dir`). Reading tells them apart: a file reads, a folder throws.
+      try {
+        await fs.readProjectFileBytes(path);
+        return null;
+      } catch {
+        return [];
+      }
     },
 
     async removeDir(path: string): Promise<void> {
