@@ -19,7 +19,7 @@ El mod sigue el idioma del editor: se muestra en español si el editor está en 
 
 ## Cómo se usa
 
-Abre **Herramientas → Tienda LBDS…** o pulsa el botón **Tienda LBDS** de la barra de mods. También lo abre el botón **Ver** del aviso de actualizaciones. La tienda aparece en un diálogo grande con dos pestañas: **Tienda** y **Enviar** (esta última queda preparada para la siguiente versión).
+Abre **Mods → Tienda LBDS…**, pulsa el botón **Tienda LBDS** de la barra de mods o usa **Ver** en el aviso de actualizaciones. La tienda aparece en un diálogo grande con tres pestañas: **Tienda**, **Enviar** y **Mis recursos** (esta última solo aparece con la sesión iniciada).
 
 - La cabecera muestra el nombre del proyecto y la versión de LBDS detectada, y el botón **Actualizar lista** vuelve a leer el catálogo y el proyecto.
 - La barra de filtros tiene búsqueda por nombre, descripción, etiquetas y autores (sin distinguir mayúsculas ni tildes), un filtro por estado y otro por tipo.
