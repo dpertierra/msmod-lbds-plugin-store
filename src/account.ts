@@ -23,7 +23,10 @@ export type LoginState =
   | { state: "error"; message: string }
   | { state: "waiting"; userCode: string; verifyUrl: string }
   | { state: "expired" }
+  | { state: "ticket"; ticket: string }
   | { state: "done"; session: Session };
+
+export type LoginMode = "account" | "anonymous";
 
 export type LoginListener = (state: LoginState) => void;
 
@@ -41,6 +44,7 @@ interface LoginToken {
   status: "pending" | "approved";
   token?: string;
   account?: Account;
+  ticket?: string;
 }
 
 function isSession(value: unknown): value is Session {
@@ -99,6 +103,7 @@ export interface LoginHandle {
 export function startLogin(
   ctx: ModContext,
   onState: LoginListener,
+  mode: LoginMode = "account",
 ): LoginHandle {
   let cancelled = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -148,6 +153,11 @@ export function startLogin(
     }
 
     if (result.data.status === "approved") {
+      const ticket = result.data.ticket;
+      if (typeof ticket === "string") {
+        finish({ state: "ticket", ticket });
+        return;
+      }
       const token = result.data.token;
       const account = result.data.account;
       if (typeof token !== "string" || account === undefined) {
@@ -189,6 +199,7 @@ export function startLogin(
   void (async () => {
     const result = await apiRequest<LoginStart>("/auth/app/start", {
       method: "POST",
+      json: mode === "anonymous" ? { mode: "anonymous" } : undefined,
     });
     if (cancelled) {
       return;

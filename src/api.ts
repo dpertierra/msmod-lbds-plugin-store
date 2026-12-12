@@ -15,6 +15,7 @@ export type ApiResult<T> =
 export interface ApiRequestOptions {
   method?: string;
   token?: string | null;
+  ticket?: string | null;
   json?: unknown;
   form?: FormData;
 }
@@ -41,7 +42,13 @@ export async function apiRequest<T>(
   options: ApiRequestOptions = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
-  if (options.token !== undefined && options.token !== null && options.token !== "") {
+  if (options.ticket !== undefined && options.ticket !== null && options.ticket !== "") {
+    headers["Authorization"] = `Ticket ${options.ticket}`;
+  } else if (
+    options.token !== undefined &&
+    options.token !== null &&
+    options.token !== ""
+  ) {
     headers["Authorization"] = `Bearer ${options.token}`;
   }
 

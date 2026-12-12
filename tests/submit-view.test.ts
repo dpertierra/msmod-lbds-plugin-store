@@ -22,6 +22,15 @@ const SESSION: Session = {
   },
 };
 
+const START = {
+  ok: true,
+  device_code: "device",
+  user_code: "ABCD-EFGH",
+  verify_url: "https://recursos.labasedesky.es/conectar/?code=ABCD-EFGH",
+  expires_in: 600,
+  interval: 1,
+};
+
 const PLUGIN_FILES = {
   "Plugins/Mi plugin/meta.txt":
     "Name = Mi plugin\nVersion = 1.2.0\nCredits = Uno, Dos\n",
@@ -85,6 +94,9 @@ function createFake(initialSession: Session | null): Fake {
     ui: {
       openUrl: vi.fn(async () => {}),
       showConfirmDialog: vi.fn(async () => true),
+    },
+    clipboard: {
+      writeText: vi.fn(async () => {}),
     },
     editor: {
       gameRoot: () => "/juego",
@@ -159,7 +171,16 @@ async function choosePlugin(panel: HTMLElement): Promise<void> {
   await settle();
 }
 
+async function openAnonymousTicket(panel: HTMLElement): Promise<void> {
+  buttonByText(panel, "Enviar sin cuenta")?.click();
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+  await settle();
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   document.body.replaceChildren();
   removeStyles(document);
   vi.unstubAllGlobals();
@@ -182,10 +203,124 @@ describe("mountSubmitView", () => {
     await settle();
 
     expect(panel.textContent).toContain(
-      "Para enviar recursos desde Maker Studio necesitas una cuenta de GitLab o de Discord.",
+      "Para enviar recursos desde Maker Studio puedes iniciar sesión con tu cuenta de GitLab o de Discord, o enviar sin cuenta.",
     );
     expect(buttonByText(panel, "Iniciar sesión")).toBeDefined();
+    expect(buttonByText(panel, "Enviar sin cuenta")).toBeDefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    view.dispose();
+  });
+
+  it("sends a new resource with a ticket and shows the management code", async () => {
+    vi.useFakeTimers();
+    const fake = createFake(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(START))
+      .mockResolvedValueOnce(
+        response({ ok: true, status: "approved", ticket: "ticket-abc" }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          ok: true,
+          issue_url: "https://gitlab.com/i/2",
+          code: "GEST-123",
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await openAnonymousTicket(panel);
+
+    expect(panel.textContent).toContain(
+      "Vas a enviar sin cuenta. Al terminar recibirás un código para gestionar el recurso.",
+    );
+    expect(panel.querySelector("#ms-mode")).toBeNull();
+    expect(buttonByText(panel, "Cancelar")).toBeDefined();
+
+    await choosePlugin(panel);
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const [url, init] = fetchMock.mock.calls[2] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.labasedesky.es/submissions");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Ticket ticket-abc");
+    const data = init.body as FormData;
+    expect(data.get("turnstile")).toBeNull();
+
+    expect(panel.textContent).toContain("GEST-123");
+    expect(panel.textContent).toContain(
+      "Guárdalo en un lugar seguro: es la única forma de gestionar tu recurso sin cuenta y no lo volveremos a mostrar.",
+    );
+    const copy = buttonByText(panel, "Copiar código");
+    expect(copy).toBeDefined();
+    copy?.click();
+    await settle();
+    expect(
+      (fake.ctx.clipboard.writeText as unknown as { mock: { calls: unknown[][] } })
+        .mock.calls[0]?.[0],
+    ).toBe("GEST-123");
+    expect(buttonByText(panel, "Copiado")).toBeDefined();
+    view.dispose();
+  });
+
+  it("goes back to the login view with the error when the ticket has expired", async () => {
+    vi.useFakeTimers();
+    const fake = createFake(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(START))
+      .mockResolvedValueOnce(
+        response({ ok: true, status: "approved", ticket: "ticket-abc" }),
+      )
+      .mockResolvedValueOnce(
+        response(
+          {
+            ok: false,
+            error:
+              "El permiso para enviar sin cuenta ha caducado o ya se ha usado. Vuelve a pedirlo.",
+          },
+          401,
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      panel,
+      fake.closeDialog,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await openAnonymousTicket(panel);
+    await choosePlugin(panel);
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(panel.textContent).toContain(
+      "El permiso para enviar sin cuenta ha caducado o ya se ha usado. Vuelve a pedirlo.",
+    );
+    expect(buttonByText(panel, "Iniciar sesión")).toBeDefined();
+    expect(buttonByText(panel, "Enviar sin cuenta")).toBeDefined();
+    expect(panel.querySelector("#ms-mode")).toBeNull();
     view.dispose();
   });
 
