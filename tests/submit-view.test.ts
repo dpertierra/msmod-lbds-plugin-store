@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SESSION_KEY } from "../src/account.js";
 import type { Session } from "../src/account.js";
 import { createModProjectFs } from "../src/project-fs.js";
+import { createSessionStore } from "../src/session-store.js";
+import type { SessionStore } from "../src/session-store.js";
 import type { Store, StoreSnapshot } from "../src/store.js";
 import { mountSubmitView } from "../src/submit-view.js";
 import { removeStyles } from "../src/styles.js";
@@ -62,6 +64,7 @@ function snapshot(gameRoot: string | null): StoreSnapshot {
 
 interface Fake {
   ctx: ModContext;
+  sessions: SessionStore;
   storage: Map<string, unknown>;
   closeDialog: () => void;
   closeCalls: () => number;
@@ -104,7 +107,9 @@ function createFake(initialSession: Session | null): Fake {
     },
     log: { warn(): void {} },
   } as unknown as ModContext;
-  return { ctx, storage, closeDialog, closeCalls: () => closes };
+  const sessions = createSessionStore(ctx);
+  void sessions.load();
+  return { ctx, sessions, storage, closeDialog, closeCalls: () => closes };
 }
 
 function fakeStore(fs: FakeFs, gameRoot: string | null): Store {
@@ -197,6 +202,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -234,6 +240,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -305,6 +312,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -336,6 +344,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -410,6 +419,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -453,6 +463,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -493,6 +504,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -521,6 +533,7 @@ describe("mountSubmitView", () => {
     const view = mountSubmitView(
       fake.ctx,
       fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
       panel,
       fake.closeDialog,
     );
@@ -541,6 +554,49 @@ describe("mountSubmitView", () => {
 
     await settle();
     expect(fake.closeCalls()).toBe(1);
+    view.dispose();
+  });
+
+  it("starts with a new version of the resource asked for", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          ok: true,
+          user: SESSION.account.user,
+          discord: null,
+          resources: [
+            {
+              id: "res-1",
+              name: "Mi plugin",
+              type: "plugin",
+              tag: "1.2.0",
+            },
+          ],
+          submissions: [],
+        }),
+      ),
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
+      panel,
+      fake.closeDialog,
+      { initialVersionFor: "res-1" },
+    );
+    await settle();
+
+    const mode = panel.querySelector<HTMLSelectElement>("#ms-mode");
+    expect(mode?.value).toBe("version");
+    const picker = panel.querySelector<HTMLSelectElement>("#ms-resource");
+    expect(picker?.value).toBe("res-1");
+    expect(panel.textContent).toContain("Subir versión nueva");
+    expect(buttonByText(panel, "Enviar versión")).toBeDefined();
     view.dispose();
   });
 });

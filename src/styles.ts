@@ -544,6 +544,145 @@ export const CSS = `
   color: var(--text-primary);
   font-size: 14px;
 }
+
+.ms-my {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.ms-my-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ms-my-title {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ms-my-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ms-my-section h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ms-my-list {
+  flex: none;
+  padding: 0;
+  overflow: visible;
+}
+
+.ms-my-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 28rem;
+}
+
+.ms-my-search .ms-field input {
+  width: 100%;
+}
+
+.ms-my-count {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.ms-my-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ms-my-link p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.ms-submissions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ms-submission {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.ms-submission-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.ms-submission-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ms-submission-main time {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.ms-submission-reason {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ms-pill {
+  padding: 1px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ms-pill-success {
+  border-color: var(--success, #3fa45b);
+  color: var(--success, #3fa45b);
+}
+
+.ms-pill-danger {
+  border-color: var(--danger, #d9534f);
+  color: var(--danger, #d9534f);
+}
+
+.ms-pill-warning {
+  border-color: var(--warning, #d9a441);
+  color: var(--warning, #d9a441);
+}
 `;
 
 /** Injects the store stylesheet, refreshing it when it is out of date. */

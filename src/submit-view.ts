@@ -15,16 +15,16 @@ import type {
 } from "@la-base-de-sky/catalog-core";
 import { TAG_PATTERN } from "@la-base-de-sky/catalog-schema";
 
-import { accountLabel, clearSession, loadSession, startLogin } from "./account.js";
+import { accountLabel, startLogin } from "./account.js";
 import type {
   AccountIdentity,
   LoginHandle,
   LoginMode,
   LoginState,
-  Session,
 } from "./account.js";
 import { apiRequest } from "./api.js";
 import { toProjectPath } from "./project-paths.js";
+import type { SessionStore } from "./session-store.js";
 import type { Store } from "./store.js";
 import { ensureStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
@@ -91,6 +91,13 @@ interface SuccessView {
 export interface SubmitView {
   dispose(): void;
   requestClose(): boolean;
+}
+
+export interface SubmitViewOptions {
+  /** Opens straight into "una versión nueva" with this resource selected. */
+  initialVersionFor?: string;
+  /** Tells the view the session expired before it was mounted. */
+  sessionExpired?: boolean;
 }
 
 function paragraph(
@@ -243,15 +250,20 @@ function slugName(name: string): string {
 export function mountSubmitView(
   ctx: ModContext,
   store: Store,
+  sessions: SessionStore,
   host: HTMLElement,
   closeDialog: () => void = () => {},
+  options: SubmitViewOptions = {},
 ): SubmitView {
   const doc = host.ownerDocument;
   ensureStyles(doc);
 
-  let session: Session | null = null;
   let ticket: string | null = null;
-  let authMessage: string | null = null;
+  let authMessage: string | null =
+    options.sessionExpired === true
+      ? "Tu sesión ha caducado. Vuelve a iniciar sesión."
+      : null;
+  let pendingVersionFor: string | null = options.initialVersionFor ?? null;
   let loginView: LoginState | null = null;
   let loginMode: LoginMode = "account";
   let login: LoginHandle | null = null;
@@ -340,8 +352,6 @@ export function mountSubmitView(
   }
 
   async function handleUnauthorized(): Promise<void> {
-    await clearSession(ctx);
-    session = null;
     login?.cancel();
     login = null;
     loginView = null;
@@ -351,6 +361,7 @@ export function mountSubmitView(
     success = null;
     sent = false;
     dirty = false;
+    await sessions.clear();
     render();
   }
 
@@ -377,11 +388,11 @@ export function mountSubmitView(
           return;
         }
         if (state.state === "done") {
-          session = state.session;
           ticket = null;
           login = null;
           loginView = null;
           authMessage = null;
+          void sessions.set(state.session);
           render();
           return;
         }
@@ -426,8 +437,8 @@ export function mountSubmitView(
     render();
   }
 
-  async function loadMyResources(): Promise<void> {
-    const token = session?.token ?? null;
+  async function loadMyResources(initialId: string | null = null): Promise<void> {
+    const token = sessions.current()?.token ?? null;
     if (token === null) {
       return;
     }
@@ -436,7 +447,7 @@ export function mountSubmitView(
     render();
 
     const result = await apiRequest<MyResponse>("/my", { token });
-    if (disposed || session?.token !== token) {
+    if (disposed || sessions.current()?.token !== token) {
       return;
     }
     if (!result.ok) {
@@ -453,10 +464,32 @@ export function mountSubmitView(
     myResources = result.data.resources.filter(
       (resource): resource is MyResource => resource.type !== "external",
     );
-    if (!myResources.some((resource) => resource.id === resourceId)) {
+    if (initialId !== null) {
+      if (myResources.some((resource) => resource.id === initialId)) {
+        resourceId = initialId;
+      } else {
+        resourceId = "";
+        mode = "new";
+      }
+    } else if (!myResources.some((resource) => resource.id === resourceId)) {
       resourceId = "";
     }
     render();
+  }
+
+  function startInitialVersion(): void {
+    if (pendingVersionFor === null || sessions.current() === null) {
+      return;
+    }
+    const target = pendingVersionFor;
+    pendingVersionFor = null;
+    mode = "version";
+    myResources = null;
+    myError = null;
+    clearZipResult();
+    fieldErrors = {};
+    summaryMessages = [];
+    void loadMyResources(target);
   }
 
   function currentResource(): MyResource | null {
@@ -1314,6 +1347,7 @@ export function mountSubmitView(
   }
 
   function renderHeader(doc: Document, root: HTMLElement): void {
+    const session = sessions.current();
     if (session === null) {
       return;
     }
@@ -1329,8 +1363,6 @@ export function mountSubmitView(
     const logout = button(doc, "Cerrar sesión", "ms-btn secondary");
     logout.addEventListener("click", () => {
       void (async () => {
-        await clearSession(ctx);
-        session = null;
         mode = "new";
         myResources = null;
         authMessage = null;
@@ -1338,6 +1370,7 @@ export function mountSubmitView(
         success = null;
         sent = false;
         dirty = false;
+        await sessions.clear();
         render();
       })();
     });
@@ -1366,7 +1399,7 @@ export function mountSubmitView(
       return;
     }
 
-    if (session === null && ticket === null) {
+    if (sessions.current() === null && ticket === null) {
       renderLogin(doc, root);
       return;
     }
@@ -1560,7 +1593,7 @@ export function mountSubmitView(
       "/submissions",
       {
         method: "POST",
-        token: activeTicket === null ? session?.token ?? null : null,
+        token: activeTicket === null ? sessions.current()?.token ?? null : null,
         ticket: activeTicket,
         form: data,
       },
@@ -1712,7 +1745,7 @@ export function mountSubmitView(
       `/my/resources/${encodeURIComponent(resource.id)}/version`,
       {
         method: "POST",
-        token: session?.token ?? null,
+        token: sessions.current()?.token ?? null,
         form: data,
       },
     );
@@ -1827,14 +1860,12 @@ export function mountSubmitView(
     }
   });
 
-  void loadSession(ctx).then((stored) => {
+  const unsubscribeSessions = sessions.subscribe(() => {
     if (disposed) {
       return;
     }
-    if (stored !== null) {
-      session = stored;
-      render();
-    }
+    startInitialVersion();
+    render();
   });
 
   void store.load().then(() => {
@@ -1846,11 +1877,13 @@ export function mountSubmitView(
   });
 
   render();
+  startInitialVersion();
 
   return {
     dispose(): void {
       disposed = true;
       unsubscribe();
+      unsubscribeSessions();
       login?.cancel();
       login = null;
       if (copyTimer !== null) {

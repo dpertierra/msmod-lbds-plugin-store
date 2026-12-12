@@ -2,8 +2,10 @@
 
 import type { ProjectState } from "@la-base-de-sky/catalog-core";
 import type { CatalogIndex, Resource } from "@la-base-de-sky/catalog-schema";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { Session } from "../src/account.js";
+import { createSessionStore } from "../src/session-store.js";
 import { createStoreDialog } from "../src/store-dialog.js";
 import type { Store, StoreSnapshot } from "../src/store.js";
 import { removeStyles } from "../src/styles.js";
@@ -27,6 +29,7 @@ function createFakeContext(): FakeContext {
   let body: HTMLElement | null = null;
   let cleanup: (() => void) | null = null;
   let closes = 0;
+  const storage = new Map<string, unknown>();
 
   const ui = {
     showCustomDialog(options: CustomDialogOptions) {
@@ -57,6 +60,20 @@ function createFakeContext(): FakeContext {
     },
     log: { warn(): void {} },
     fs: createFakeFs(),
+    storage: {
+      async get<T>(key: string, fallback?: T): Promise<T | undefined> {
+        return (storage.get(key) as T | undefined) ?? fallback;
+      },
+      async set<T>(key: string, value: T): Promise<void> {
+        storage.set(key, value);
+      },
+      async delete(key: string): Promise<void> {
+        storage.delete(key);
+      },
+      async keys(): Promise<string[]> {
+        return [...storage.keys()];
+      },
+    },
     plugins: { refresh: async (): Promise<void> => {} },
   } as unknown as ModContext;
 
@@ -170,7 +187,30 @@ function press(element: HTMLElement, key: string): void {
   element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 }
 
+const SESSION: Session = {
+  token: "token-123",
+  account: {
+    user: { username: "diego", name: "Diego", avatar_url: "" },
+    discord: null,
+  },
+};
+
+function myResponse(): Response {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      user: null,
+      discord: null,
+      resources: [],
+      submissions: [],
+    }),
+  } as Response;
+}
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
   removeStyles(document);
 });
@@ -271,6 +311,78 @@ describe("createStoreDialog", () => {
     }
     expect(storeTab?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(storeTab);
+
+    dialog.dispose();
+  });
+
+  it("shows Mis recursos only with a session and falls back to Enviar", async () => {
+    const fake = createFakeContext();
+    vi.stubGlobal("fetch", vi.fn(async () => myResponse()));
+    const sessions = createSessionStore(fake.ctx);
+    await sessions.load();
+    const dialog = createStoreDialog(fake.ctx, fakeStore(), sessions);
+
+    dialog.open();
+    const body = fake.body() as HTMLElement;
+    expect(tabs(body).map((tab) => tab.textContent)).toEqual([
+      "Tienda",
+      "Enviar",
+    ]);
+
+    await sessions.set(SESSION);
+    expect(tabs(body).map((tab) => tab.textContent)).toEqual([
+      "Tienda",
+      "Enviar",
+      "Mis recursos",
+    ]);
+
+    dialog.open("mine");
+    const mine = tabs(body).find((tab) => tab.textContent === "Mis recursos");
+    expect(mine?.getAttribute("aria-selected")).toBe("true");
+
+    await sessions.clear();
+    expect(tabs(body).map((tab) => tab.textContent)).toEqual([
+      "Tienda",
+      "Enviar",
+    ]);
+    const submit = tabs(body).find((tab) => tab.textContent === "Enviar");
+    expect(submit?.getAttribute("aria-selected")).toBe("true");
+    expect(body.querySelector<HTMLElement>(".ms-notice")?.textContent).toBe(
+      "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+    );
+
+    dialog.dispose();
+  });
+
+  it("moves between three tabs with circular arrows", async () => {
+    const fake = createFakeContext();
+    vi.stubGlobal("fetch", vi.fn(async () => myResponse()));
+    const sessions = createSessionStore(fake.ctx);
+    await sessions.load();
+    await sessions.set(SESSION);
+    const dialog = createStoreDialog(fake.ctx, fakeStore(), sessions);
+
+    dialog.open();
+    const body = fake.body() as HTMLElement;
+    const [storeTab, submitTab, mineTab] = tabs(body);
+
+    if (storeTab !== undefined) {
+      storeTab.focus();
+      press(storeTab, "ArrowLeft");
+    }
+    expect(mineTab?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(mineTab);
+
+    if (mineTab !== undefined) {
+      press(mineTab, "ArrowRight");
+    }
+    expect(storeTab?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(storeTab);
+
+    if (submitTab !== undefined) {
+      press(submitTab, "ArrowRight");
+    }
+    expect(mineTab?.getAttribute("aria-selected")).toBe("true");
 
     dialog.dispose();
   });
