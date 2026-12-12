@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 import { mountMyView } from "./my-view.js";
 import { createSessionStore } from "./session-store.js";
 import type { SessionStore } from "./session-store.js";
@@ -10,21 +11,28 @@ export type StoreTab = "store" | "submit" | "mine";
 
 export interface StoreDialog {
   open(tab?: StoreTab): void;
+  relocalize(): void;
   dispose(): void;
 }
 
 interface ActiveView {
   dispose(): void;
+  relocalize(): void;
   requestClose(proceed: () => void): boolean;
 }
 
 const TABS: readonly StoreTab[] = ["store", "submit", "mine"];
 
-const TAB_TITLES: Record<StoreTab, string> = {
-  store: "Tienda",
-  submit: "Enviar",
-  mine: "Mis recursos",
-};
+function tabTitle(tab: StoreTab): string {
+  switch (tab) {
+    case "store":
+      return tr("Store");
+    case "submit":
+      return tr("Submit");
+    case "mine":
+      return tr("My resources");
+  }
+}
 
 export function createStoreDialog(
   ctx: ModContext,
@@ -152,7 +160,7 @@ export function createStoreDialog(
       button.id = `lbds-tab-${tab}`;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", `lbds-panel-${tab}`);
-      button.textContent = TAB_TITLES[tab];
+      button.textContent = tabTitle(tab);
       button.addEventListener("click", () => {
         selectTab(tab);
       });
@@ -230,7 +238,7 @@ export function createStoreDialog(
 
     active = tab;
     closeHandle = ctx.ui.showCustomDialog({
-      title: "Tienda LBDS",
+      title: tr("LBDS Store"),
       width: "min(1100px, 92vw)",
       height: "min(760px, 88vh)",
       render(body: HTMLElement): () => void {
@@ -262,6 +270,14 @@ export function createStoreDialog(
     });
   }
 
+  function relocalize(): void {
+    if (!mounted) {
+      return;
+    }
+    renderTabs();
+    activeView?.relocalize();
+  }
+
   function dispose(): void {
     unsubscribeSessions();
     if (!mounted) {
@@ -274,5 +290,5 @@ export function createStoreDialog(
     handle?.close();
   }
 
-  return { open, dispose };
+  return { open, relocalize, dispose };
 }

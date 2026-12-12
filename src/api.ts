@@ -1,7 +1,9 @@
+import { tr } from "./i18n.js";
+
 export const API_URL = "https://api.labasedesky.es";
 
 export const CONNECTION_ERROR =
-  "No se ha podido conectar. Comprueba tu conexión e inténtalo otra vez.";
+  "Could not connect. Check your connection and try again.";
 
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
@@ -72,7 +74,7 @@ export async function apiRequest<T>(
     return {
       ok: false,
       status: 0,
-      error: CONNECTION_ERROR,
+      error: tr("Could not connect. Check your connection and try again."),
       fields: {},
     };
   }
@@ -88,7 +90,7 @@ export async function apiRequest<T>(
     const error =
       isRecord(data) && typeof data["error"] === "string"
         ? data["error"]
-        : CONNECTION_ERROR;
+        : tr("Could not connect. Check your connection and try again.");
     return {
       ok: false,
       status: response.status,

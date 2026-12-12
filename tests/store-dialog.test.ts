@@ -14,6 +14,8 @@ import type {
   ModContext,
   UiCtx,
 } from "../src/vendor/mod-api.js";
+import { installI18n } from "./fake-i18n.js";
+import type { InstalledI18n } from "./fake-i18n.js";
 import { createFakeFs } from "./fake-fs.js";
 
 interface FakeContext {
@@ -22,7 +24,10 @@ interface FakeContext {
   body(): HTMLElement | null;
   runCleanup(): void;
   closeCalls(): number;
+  setLocale(locale: string): void;
 }
+
+let activeI18n: InstalledI18n | null = null;
 
 function createFakeContext(): FakeContext {
   const requests: CustomDialogOptions[] = [];
@@ -77,6 +82,9 @@ function createFakeContext(): FakeContext {
     plugins: { refresh: async (): Promise<void> => {} },
   } as unknown as ModContext;
 
+  const installed = installI18n(ctx);
+  activeI18n = installed;
+
   return {
     ctx,
     requests,
@@ -87,6 +95,7 @@ function createFakeContext(): FakeContext {
       run?.();
     },
     closeCalls: () => closes,
+    setLocale: installed.setLocale,
   };
 }
 
@@ -210,6 +219,8 @@ function myResponse(): Response {
 }
 
 afterEach(() => {
+  activeI18n?.dispose();
+  activeI18n = null;
   vi.unstubAllGlobals();
   document.body.replaceChildren();
   removeStyles(document);
@@ -362,6 +373,43 @@ describe("createStoreDialog", () => {
       "Tu sesión ha caducado. Vuelve a iniciar sesión.",
     );
 
+    dialog.dispose();
+  });
+
+  it("relocalizes the tabs and keeps the form value when the language changes", async () => {
+    const fake = createFakeContext();
+    const sessions = createSessionStore(fake.ctx);
+    await sessions.load();
+    await sessions.set(SESSION);
+    const dialog = createStoreDialog(fake.ctx, fakeStore(), sessions);
+
+    dialog.open("submit");
+    const body = fake.body() as HTMLElement;
+    expect(tabs(body).map((tab) => tab.textContent)).toEqual([
+      "Tienda",
+      "Enviar",
+      "Mis recursos",
+    ]);
+
+    const name = body.querySelector<HTMLInputElement>("#ms-name");
+    expect(name).not.toBeNull();
+    if (name !== null) {
+      name.value = "Algo escrito";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    fake.setLocale("en");
+    dialog.relocalize();
+
+    expect(tabs(body).map((tab) => tab.textContent)).toEqual([
+      "Store",
+      "Submit",
+      "My resources",
+    ]);
+    expect(body.querySelector<HTMLInputElement>("#ms-name")?.value).toBe(
+      "Algo escrito",
+    );
+    expect(body.textContent).toContain("Signed in as @diego.");
     dialog.dispose();
   });
 

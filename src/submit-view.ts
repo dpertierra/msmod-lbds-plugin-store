@@ -23,13 +23,13 @@ import type {
   LoginState,
 } from "./account.js";
 import { apiRequest } from "./api.js";
+import { tr } from "./i18n.js";
 import { toProjectPath } from "./project-paths.js";
 import type { SessionStore } from "./session-store.js";
 import type { Store } from "./store.js";
 import { ensureStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
-const SIZE_ERROR = "El ZIP pesa más de 50 MB.";
 const MAX_SCREENSHOTS = 8;
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 const SCREENSHOT_TYPES = new Set([
@@ -39,19 +39,34 @@ const SCREENSHOT_TYPES = new Set([
   "image/webp",
 ]);
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
-const FIELD_LABELS: Record<string, string> = {
-  type: "Tipo",
-  name: "Nombre",
-  description: "Descripción",
-  tags: "Etiquetas",
-  credits: "Créditos",
-  license: "Licencia",
-  website: "Web",
-  version: "Versión",
-  zip: "ZIP",
-  screenshots: "Capturas",
-  catalog: "Ficha",
-};
+function fieldLabel(field: string): string {
+  switch (field) {
+    case "type":
+      return tr("Type");
+    case "name":
+      return tr("Name");
+    case "description":
+      return tr("Description");
+    case "tags":
+      return tr("Tags");
+    case "credits":
+      return tr("Credits");
+    case "license":
+      return tr("License");
+    case "website":
+      return tr("Website");
+    case "version":
+      return tr("Version");
+    case "zip":
+      return tr("ZIP");
+    case "screenshots":
+      return tr("Screenshots");
+    case "catalog":
+      return tr("Entry");
+    default:
+      return field;
+  }
+}
 
 type Mode = "new" | "version";
 type ZipSource = "project" | "file";
@@ -82,7 +97,6 @@ interface ScreenshotItem {
 }
 
 interface SuccessView {
-  message: string;
   issueUrl: string | null;
   version: boolean;
   code: string | null;
@@ -90,6 +104,7 @@ interface SuccessView {
 
 export interface SubmitView {
   dispose(): void;
+  relocalize(): void;
   requestClose(proceed: () => void): boolean;
 }
 
@@ -230,10 +245,12 @@ function screenshotRejection(file: File): string | null {
     SCREENSHOT_TYPES.has(file.type) ||
     (file.type === "" && IMAGE_EXTENSION.test(file.name));
   if (!typeOk) {
-    return `"${file.name}": solo se aceptan imágenes PNG, JPEG, GIF o WebP.`;
+    return tr('"{name}": only PNG, JPEG, GIF or WebP images are accepted.', {
+      name: file.name,
+    });
   }
   if (file.size > MAX_SCREENSHOT_BYTES) {
-    return `"${file.name}": pesa más de 5 MB.`;
+    return tr('"{name}": it is larger than 5 MB.', { name: file.name });
   }
   return null;
 }
@@ -258,10 +275,8 @@ export function mountSubmitView(
   ensureStyles(doc);
 
   let ticket: string | null = null;
-  let authMessage: string | null =
-    options.sessionExpired === true
-      ? "Tu sesión ha caducado. Vuelve a iniciar sesión."
-      : null;
+  let authExpired = options.sessionExpired === true;
+  let authMessage: string | null = null;
   let pendingVersionFor: string | null = options.initialVersionFor ?? null;
   let loginView: LoginState | null = null;
   let loginMode: LoginMode = "account";
@@ -355,7 +370,8 @@ export function mountSubmitView(
     login?.cancel();
     login = null;
     loginView = null;
-    authMessage = "Tu sesión ha caducado. Vuelve a iniciar sesión.";
+    authExpired = true;
+    authMessage = null;
     mode = "new";
     myResources = null;
     success = null;
@@ -368,6 +384,7 @@ export function mountSubmitView(
   function beginLogin(requestedMode: LoginMode): void {
     loginMode = requestedMode;
     login?.cancel();
+    authExpired = false;
     authMessage = null;
     loginView = null;
     ticket = null;
@@ -382,6 +399,7 @@ export function mountSubmitView(
           ticket = state.ticket;
           login = null;
           loginView = null;
+          authExpired = false;
           authMessage = null;
           mode = "new";
           render();
@@ -391,6 +409,7 @@ export function mountSubmitView(
           ticket = null;
           login = null;
           loginView = null;
+          authExpired = false;
           authMessage = null;
           void sessions.set(state.session);
           render();
@@ -575,7 +594,7 @@ export function mountSubmitView(
     const group = doc.createElement("fieldset");
     group.className = "ms-origin";
     const legend = doc.createElement("legend");
-    legend.textContent = "ZIP";
+    legend.textContent = tr("ZIP");
     group.append(legend);
 
     const selected = currentSource();
@@ -606,7 +625,7 @@ export function mountSubmitView(
       group.append(
         paragraph(
           doc,
-          "Abre un proyecto para montar el ZIP desde él.",
+          tr("Open a project to build the ZIP from it."),
           "ms-help",
         ),
       );
@@ -623,15 +642,18 @@ export function mountSubmitView(
   ): void {
     if (type === "plugin") {
       const options: Array<{ value: string; label: string }> = [
-        { value: "", label: "Elige una carpeta" },
+        { value: "", label: tr("Choose a folder") },
       ];
       if (pluginFolders === null) {
-        options.push({ value: "", label: "Cargando carpetas…" });
+        options.push({ value: "", label: tr("Loading folders…") });
       } else {
         for (const folder of pluginFolders) {
           options.push({
             value: folder.dir,
-            label: `${folder.name} · versión ${folder.version}`,
+            label: tr("{name} · version {version}", {
+              name: folder.name,
+              version: folder.version,
+            }),
           });
         }
       }
@@ -656,12 +678,12 @@ export function mountSubmitView(
         }
         render();
       });
-      container.append(setting(doc, "Carpeta del plugin", picker));
+      container.append(setting(doc, tr("Plugin folder"), picker));
     }
 
     const picker = ctx.ui.showFilePicker;
     if (picker !== undefined) {
-      const addFiles = button(doc, "Añadir archivos…");
+      const addFiles = button(doc, tr("Add files…"));
       addFiles.addEventListener("click", () => {
         void (async () => {
           const chosen = await picker({ multiple: true });
@@ -671,7 +693,7 @@ export function mountSubmitView(
           addPaths(chosen);
         })();
       });
-      const addFolder = button(doc, "Añadir carpeta…");
+      const addFolder = button(doc, tr("Add folder…"));
       addFolder.addEventListener("click", () => {
         void (async () => {
           const chosen = await picker({ directory: true });
@@ -692,8 +714,11 @@ export function mountSubmitView(
         item.className = "ms-path";
         const name = doc.createElement("span");
         name.textContent = path;
-        const remove = button(doc, "Quitar", "ms-btn ghost");
-        remove.setAttribute("aria-label", `Quitar ${path}`);
+        const remove = button(doc, tr("Remove"), "ms-btn ghost");
+        remove.setAttribute(
+          "aria-label",
+          tr("Remove {path}", { path }),
+        );
         remove.addEventListener("click", () => {
           includes = includes.filter((entry) => entry !== path);
           if (path === pluginFolderDir) {
@@ -708,7 +733,11 @@ export function mountSubmitView(
       container.append(list);
     } else if (resource === null || mode === "new") {
       container.append(
-        paragraph(doc, "Añade al menos una carpeta o un archivo.", "ms-help"),
+        paragraph(
+          doc,
+          tr("Add at least one folder or file."),
+          "ms-help",
+        ),
       );
     }
   }
@@ -723,7 +752,9 @@ export function mountSubmitView(
     for (const absolute of paths) {
       const relative = toProjectPath(root, absolute);
       if (relative === null) {
-        rejected.push(`${absolute} no está dentro del proyecto.`);
+        rejected.push(
+          tr("{path} is not inside the project.", { path: absolute }),
+        );
         continue;
       }
       if (!includes.includes(relative)) {
@@ -744,8 +775,8 @@ export function mountSubmitView(
   ): void {
     container.append(
       zones(doc, [
-        { value: "project", label: "Desde el proyecto" },
-        { value: "file", label: "Elegir un ZIP" },
+        { value: "project", label: tr("From the project") },
+        { value: "file", label: tr("Choose a ZIP") },
       ]),
     );
 
@@ -763,7 +794,7 @@ export function mountSubmitView(
         clearZipResult();
         render();
       });
-      container.append(setting(doc, "ZIP", file));
+      container.append(setting(doc, tr("ZIP"), file));
       if (zipFile !== null) {
         container.append(paragraph(doc, zipFile.name, "ms-help"));
       }
@@ -791,7 +822,7 @@ export function mountSubmitView(
     }
 
     if (zipWarnings.length > 0) {
-      container.append(paragraph(doc, "Avisos:", "ms-help"));
+      container.append(paragraph(doc, tr("Warnings:"), "ms-help"));
       const list = doc.createElement("ul");
       list.className = "ms-zip-warnings";
       for (const message of zipWarnings) {
@@ -815,7 +846,9 @@ export function mountSubmitView(
       dirty = true;
     };
     control.addEventListener("input", change);
-    container.append(setting(doc, "Versión", control, undefined, "version"));
+    container.append(
+      setting(doc, tr("Version"), control, undefined, "version"),
+    );
   }
 
   function addScreenshots(files: File[]): void {
@@ -827,7 +860,11 @@ export function mountSubmitView(
         continue;
       }
       if (screenshots.length >= MAX_SCREENSHOTS) {
-        messages.push(`"${file.name}": no cabe, como máximo 8 capturas.`);
+        messages.push(
+          tr('"{name}": it does not fit, at most 8 screenshots.', {
+            name: file.name,
+          }),
+        );
         continue;
       }
       screenshots.push({
@@ -855,10 +892,10 @@ export function mountSubmitView(
     });
     const help = {
       id: "ms-screenshots-help",
-      text: "Hasta 8 imágenes. La primera será la portada.",
+      text: tr("Up to 8 images. The first one will be the cover."),
     };
     container.append(
-      setting(doc, "Capturas", control, help, "screenshots"),
+      setting(doc, tr("Screenshots"), control, help, "screenshots"),
     );
 
     if (screenshots.length > 0) {
@@ -869,8 +906,11 @@ export function mountSubmitView(
         entry.className = "ms-capture";
         const name = doc.createElement("span");
         name.textContent = item.file.name;
-        const remove = button(doc, "Quitar", "ms-btn ghost");
-        remove.setAttribute("aria-label", `Quitar captura ${index + 1}`);
+        const remove = button(doc, tr("Remove"), "ms-btn ghost");
+        remove.setAttribute(
+          "aria-label",
+          tr("Remove screenshot {number}", { number: index + 1 }),
+        );
         remove.addEventListener("click", () => {
           URL.revokeObjectURL(item.url);
           screenshots.splice(index, 1);
@@ -888,14 +928,14 @@ export function mountSubmitView(
     const typeSection = doc.createElement("fieldset");
     typeSection.className = "ms-submit-section";
     const legend = doc.createElement("legend");
-    legend.textContent = "Tipo";
+    legend.textContent = tr("Type");
     typeSection.append(legend);
     const group = doc.createElement("div");
     group.className = "ms-radio-group";
     for (const option of [
-      { value: "plugin", label: "Plugin" },
-      { value: "graphics", label: "Gráficos" },
-      { value: "audio", label: "Audio" },
+      { value: "plugin", label: tr("Plugin") },
+      { value: "graphics", label: tr("Graphics") },
+      { value: "audio", label: tr("Audio") },
     ] as const) {
       const label = doc.createElement("label");
       label.className = "ms-radio";
@@ -918,12 +958,12 @@ export function mountSubmitView(
     typeSection.append(group);
     container.append(typeSection);
 
-    const data = section(doc, "Datos");
+    const data = section(doc, tr("Data"));
     const name = textControl(doc, "ms-name", "name");
     name.maxLength = 80;
     name.required = true;
     describe(name, "ms-name-error");
-    data.append(setting(doc, "Nombre", name, undefined, "name"));
+    data.append(setting(doc, tr("Name"), name, undefined, "name"));
 
     const description = textControl(
       doc,
@@ -937,7 +977,7 @@ export function mountSubmitView(
     const counter = paragraph(doc, `${description.value.length}/280`, "ms-help");
     counter.id = "ms-description-counter";
     data.append(
-      setting(doc, "Descripción", description, undefined, "description"),
+      setting(doc, tr("Description"), description, undefined, "description"),
       counter,
     );
 
@@ -946,11 +986,13 @@ export function mountSubmitView(
     data.append(
       setting(
         doc,
-        "Etiquetas",
+        tr("Tags"),
         tags,
         {
           id: "ms-tags-help",
-          text: "Separadas por comas, por ejemplo: combate, interfaz",
+          text: tr(
+            "Separated by commas, for example: combat, interface",
+          ),
         },
         "tags",
       ),
@@ -965,9 +1007,12 @@ export function mountSubmitView(
     data.append(
       setting(
         doc,
-        type === "plugin" ? "Créditos" : "Créditos (obligatorio)",
+        type === "plugin" ? tr("Credits") : tr("Credits (required)"),
         credits,
-        { id: "ms-credits-help", text: "Una persona o grupo por línea" },
+        {
+          id: "ms-credits-help",
+          text: tr("One person or group per line"),
+        },
         "credits",
       ),
     );
@@ -980,7 +1025,7 @@ export function mountSubmitView(
     describe(license, "ms-license-error");
     const licenseField = setting(
       doc,
-      type === "plugin" ? "Licencia" : "Licencia (obligatorio)",
+      type === "plugin" ? tr("License") : tr("License (required)"),
       license,
       undefined,
       "license",
@@ -988,10 +1033,10 @@ export function mountSubmitView(
     const options = doc.createElement("datalist");
     options.id = "ms-license-options";
     for (const value of [
-      "Uso libre con créditos",
-      "Uso libre sin créditos",
-      "CC BY 4.0",
-      "Solo uso no comercial, con créditos",
+      tr("Free use with credits"),
+      tr("Free use without credits"),
+      tr("CC BY 4.0"),
+      tr("Non-commercial use only, with credits"),
     ]) {
       const option = doc.createElement("option");
       option.value = value;
@@ -1005,15 +1050,15 @@ export function mountSubmitView(
       website.type = "url";
     }
     describe(website, "ms-website-error");
-    data.append(setting(doc, "Web", website, undefined, "website"));
+    data.append(setting(doc, tr("Website"), website, undefined, "website"));
     container.append(data);
 
-    const archive = section(doc, "Archivo");
+    const archive = section(doc, tr("File"));
     renderZipArea(doc, archive, null);
     renderVersionField(doc, archive);
     container.append(archive);
 
-    const captures = section(doc, "Capturas");
+    const captures = section(doc, tr("Screenshots"));
     renderScreenshots(doc, captures);
     container.append(captures);
   }
@@ -1025,10 +1070,10 @@ export function mountSubmitView(
   ): void {
     const heading = doc.createElement("h2");
     heading.className = "ms-submit-title";
-    heading.textContent = "Subir versión nueva";
+    heading.textContent = tr("Upload new version");
     container.append(heading);
 
-    const archive = section(doc, "Archivo");
+    const archive = section(doc, tr("File"));
     archive.append(
       paragraph(doc, resource.name, "ms-resource-name"),
     );
@@ -1041,9 +1086,9 @@ export function mountSubmitView(
     doc: Document,
     container: HTMLElement,
   ): HTMLElement {
-    const wrapper = section(doc, "Recurso");
+    const wrapper = section(doc, tr("Resource"));
     const options: Array<{ value: string; label: string }> = [
-      { value: "", label: "Elige un recurso" },
+      { value: "", label: tr("Choose a resource") },
     ];
     for (const resource of myResources ?? []) {
       options.push({ value: resource.id, label: resource.name });
@@ -1056,7 +1101,7 @@ export function mountSubmitView(
       clearZipResult();
       render();
     });
-    wrapper.append(setting(doc, "Recurso", picker));
+    wrapper.append(setting(doc, tr("Resource"), picker));
     container.append(wrapper);
     return wrapper;
   }
@@ -1068,10 +1113,10 @@ export function mountSubmitView(
     const wrapper = doc.createElement("div");
     wrapper.className = "ms-submit-mode";
     const picker = select(doc, "ms-mode", "mode", [
-      { value: "new", label: "Un recurso nuevo" },
+      { value: "new", label: tr("A new resource") },
       {
         value: "version",
-        label: "Una versión nueva de un recurso tuyo",
+        label: tr("A new version of one of your resources"),
       },
     ]);
     picker.value = mode;
@@ -1090,7 +1135,7 @@ export function mountSubmitView(
       }
       render();
     });
-    wrapper.append(setting(doc, "¿Qué quieres enviar?", picker));
+    wrapper.append(setting(doc, tr("What do you want to submit?"), picker));
     container.append(wrapper);
   }
 
@@ -1105,7 +1150,7 @@ export function mountSubmitView(
 
     if (mode === "version") {
       if (myResources === null) {
-        body.append(paragraph(doc, "Cargando tus recursos…", "ms-help"));
+        body.append(paragraph(doc, tr("Loading your resources…"), "ms-help"));
         return;
       }
       if (myError !== null) {
@@ -1115,7 +1160,7 @@ export function mountSubmitView(
         body.append(
           paragraph(
             doc,
-            "Todavía no tienes recursos publicados con esta cuenta.",
+            tr("You have no published resources with this account."),
             "ms-empty",
           ),
         );
@@ -1148,10 +1193,10 @@ export function mountSubmitView(
     const actions = doc.createElement("div");
     actions.className = "ms-actions ms-submit-actions";
     const label = sending
-      ? "Enviando…"
+      ? tr("Sending…")
       : kind === "version"
-        ? "Enviar versión"
-        : "Enviar";
+        ? tr("Submit version")
+        : tr("Submit");
     const submit = button(doc, label, "ms-btn primary");
     submit.disabled = sending;
     submit.addEventListener("click", () => {
@@ -1170,8 +1215,11 @@ export function mountSubmitView(
     container.className = "ms-login";
     root.append(container);
 
-    if (authMessage !== null) {
-      const message = paragraph(doc, authMessage, "ms-notice danger");
+    const authText = authExpired
+      ? tr("Your session has expired. Sign in again.")
+      : authMessage;
+    if (authText !== null) {
+      const message = paragraph(doc, authText, "ms-notice danger");
       message.setAttribute("role", "alert");
       container.append(message);
     }
@@ -1180,13 +1228,20 @@ export function mountSubmitView(
       container.append(
         paragraph(
           doc,
-          "Para enviar recursos desde Maker Studio puedes iniciar sesión con tu cuenta de GitLab o de Discord, o enviar sin cuenta. Las dos cosas se hacen en el navegador.",
+          tr(
+            "To submit resources from Maker Studio you can sign in with your GitLab or Discord account, or submit without an account. Both are done in the browser.",
+          ),
           "ms-login-intro",
         ),
         actionRow(
           doc,
-          loginAction(doc, "Iniciar sesión", "account"),
-          loginAction(doc, "Enviar sin cuenta", "anonymous", "ms-btn secondary"),
+          loginAction(doc, tr("Sign in"), "account"),
+          loginAction(
+            doc,
+            tr("Submit without an account"),
+            "anonymous",
+            "ms-btn secondary",
+          ),
         ),
       );
       return;
@@ -1196,7 +1251,9 @@ export function mountSubmitView(
       container.append(
         paragraph(
           doc,
-          "Se ha abierto el navegador. Comprueba que el código que ves allí es este:",
+          tr(
+            "The browser has opened. Check that the code you see there is this one:",
+          ),
           "ms-login-intro",
         ),
       );
@@ -1205,23 +1262,29 @@ export function mountSubmitView(
       code.textContent = loginView.userCode;
       container.append(
         code,
-        paragraph(doc, "Esperando a que confirmes en el navegador…", "ms-help"),
+        paragraph(
+          doc,
+          tr("Waiting for you to confirm in the browser…"),
+          "ms-help",
+        ),
       );
-      const again = button(doc, "Abrir otra vez");
+      const again = button(doc, tr("Open again"));
       const verifyUrl = loginView.verifyUrl;
       again.addEventListener("click", () => {
         void ctx.ui.openUrl(verifyUrl);
       });
-      const cancel = button(doc, "Cancelar", "ms-btn secondary");
+      const cancel = button(doc, tr("Cancel"), "ms-btn secondary");
       cancel.addEventListener("click", cancelLogin);
       container.append(actionRow(doc, again, cancel));
       return;
     }
 
     if (loginView.state === "expired") {
-      container.append(paragraph(doc, "El código ha caducado.", "ms-error"));
       container.append(
-        actionRow(doc, loginAction(doc, "Volver a empezar", loginMode)),
+        paragraph(doc, tr("The code has expired."), "ms-error"),
+      );
+      container.append(
+        actionRow(doc, loginAction(doc, tr("Start over"), loginMode)),
       );
       return;
     }
@@ -1234,7 +1297,7 @@ export function mountSubmitView(
     message.setAttribute("role", "alert");
     container.append(
       message,
-      actionRow(doc, loginAction(doc, "Volver a intentar", loginMode)),
+      actionRow(doc, loginAction(doc, tr("Try again"), loginMode)),
     );
   }
 
@@ -1258,7 +1321,17 @@ export function mountSubmitView(
     const container = doc.createElement("div");
     container.className = "ms-success";
     container.tabIndex = -1;
-    container.append(paragraph(doc, success.message, "ms-success-message"));
+    container.append(
+      paragraph(
+        doc,
+        success.version
+          ? tr("Version submitted. The moderation team will review it.")
+          : tr(
+              "Resource submitted. The moderation team will review it and let you know.",
+            ),
+        "ms-success-message",
+      ),
+    );
 
     const code = success.code;
     if (code !== null) {
@@ -1269,7 +1342,9 @@ export function mountSubmitView(
         codeElement,
         paragraph(
           doc,
-          "Guárdalo en un lugar seguro: es la única forma de gestionar tu recurso sin cuenta y no lo volveremos a mostrar.",
+          tr(
+            "Keep it somewhere safe: it is the only way to manage your resource without an account and we will not show it again.",
+          ),
           "ms-help",
         ),
       );
@@ -1278,7 +1353,7 @@ export function mountSubmitView(
     const actions = doc.createElement("div");
     actions.className = "ms-actions";
     if (code !== null) {
-      const copy = button(doc, "Copiar código", "ms-btn secondary");
+      const copy = button(doc, tr("Copy code"), "ms-btn secondary");
       copy.addEventListener("click", () => {
         void (async () => {
           try {
@@ -1289,14 +1364,14 @@ export function mountSubmitView(
           if (disposed || success?.code !== code) {
             return;
           }
-          copy.textContent = "Copiado";
+          copy.textContent = tr("Copied");
           if (copyTimer !== null) {
             clearTimeout(copyTimer);
           }
           copyTimer = setTimeout(() => {
             copyTimer = null;
             if (!disposed) {
-              copy.textContent = "Copiar código";
+              copy.textContent = tr("Copy code");
             }
           }, 2000);
         })();
@@ -1304,14 +1379,14 @@ export function mountSubmitView(
       actions.append(copy);
     }
     if (success.issueUrl !== null) {
-      const view = button(doc, "Ver la solicitud", "ms-btn primary");
+      const view = button(doc, tr("View the request"), "ms-btn primary");
       view.addEventListener("click", () => {
         void ctx.ui.openUrl(success?.issueUrl ?? "");
       });
       actions.append(view);
     }
     if (!success.version) {
-      const again = button(doc, "Enviar otro", "ms-btn secondary");
+      const again = button(doc, tr("Submit another"), "ms-btn secondary");
       again.addEventListener("click", () => {
         resetForm();
         render();
@@ -1329,16 +1404,19 @@ export function mountSubmitView(
     header.append(
       paragraph(
         doc,
-        "Vas a enviar sin cuenta. Al terminar recibirás un código para gestionar el recurso.",
+        tr(
+          "You are submitting without an account. When you finish you will receive a code to manage the resource.",
+        ),
         "ms-account",
       ),
     );
-    const cancel = button(doc, "Cancelar", "ms-btn secondary");
+    const cancel = button(doc, tr("Cancel"), "ms-btn secondary");
     cancel.addEventListener("click", () => {
       resetForm();
       ticket = null;
       login = null;
       loginView = null;
+      authExpired = false;
       authMessage = null;
       render();
     });
@@ -1356,15 +1434,18 @@ export function mountSubmitView(
     header.append(
       paragraph(
         doc,
-        `Sesión iniciada como ${accountLabel(session.account)}.`,
+        tr("Signed in as {account}.", {
+          account: accountLabel(session.account),
+        }),
         "ms-account",
       ),
     );
-    const logout = button(doc, "Cerrar sesión", "ms-btn secondary");
+    const logout = button(doc, tr("Sign out"), "ms-btn secondary");
     logout.addEventListener("click", () => {
       void (async () => {
         mode = "new";
         myResources = null;
+        authExpired = false;
         authMessage = null;
         loginView = null;
         success = null;
@@ -1415,7 +1496,7 @@ export function mountSubmitView(
       if (message.trim() === "") {
         continue;
       }
-      const label = FIELD_LABELS[field] ?? field;
+      const label = fieldLabel(field);
       messages.push(`${label}: ${message}`);
     }
 
@@ -1482,7 +1563,10 @@ export function mountSubmitView(
   ): Promise<ResolvedZip | ZipFailure> {
     if (currentSource() === "file") {
       if (zipFile === null) {
-        return { ok: false, message: "Elige el ZIP del recurso." };
+        return {
+          ok: false,
+          message: tr("Choose the ZIP of the resource."),
+        };
       }
       if (zipBytes === null) {
         zipBytes = new Uint8Array(await zipFile.arrayBuffer());
@@ -1493,7 +1577,7 @@ export function mountSubmitView(
     if (includes.length === 0) {
       return {
         ok: false,
-        message: "Añade al menos una carpeta o un archivo.",
+        message: tr("Add at least one folder or file."),
       };
     }
 
@@ -1501,7 +1585,9 @@ export function mountSubmitView(
     if (!built.ok) {
       return {
         ok: false,
-        message: `No se han encontrado: ${built.missing.join(", ")}.`,
+        message: tr("Not found: {paths}.", {
+          paths: built.missing.join(", "),
+        }),
       };
     }
 
@@ -1553,7 +1639,7 @@ export function mountSubmitView(
     }
 
     if (zip.bytes.length > MAX_ZIP_BYTES) {
-      zipFieldError(SIZE_ERROR);
+      zipFieldError(tr("The ZIP is larger than 50 MB."));
       render();
       return;
     }
@@ -1610,6 +1696,7 @@ export function mountSubmitView(
           ticket = null;
           login = null;
           loginView = null;
+          authExpired = false;
           authMessage = result.error;
           render();
           return;
@@ -1635,8 +1722,6 @@ export function mountSubmitView(
     }
     sent = true;
     success = {
-      message:
-        "Recurso enviado. El equipo de moderación lo revisará y te avisará.",
       issueUrl,
       version: false,
       code,
@@ -1663,17 +1748,20 @@ export function mountSubmitView(
     const versionValue = version.trim();
     if (resource.type !== "plugin") {
       if (versionValue === "") {
-        fieldErrors["version"] = "Escribe la versión.";
+        fieldErrors["version"] = tr("Write the version.");
       } else if (!TAG_PATTERN.test(versionValue)) {
-        fieldErrors["version"] =
-          "Usa solo números separados por puntos, como 1.0.";
+        fieldErrors["version"] = tr(
+          "Use only numbers separated by dots, like 1.0.",
+        );
       } else if (
         resource.tag !== null &&
         resource.tag !== "" &&
         compareVersions(versionValue, stripTag(resource.tag)) <= 0
       ) {
-        fieldErrors["version"] =
-          `La versión tiene que ser mayor que la publicada (${resource.tag}).`;
+        fieldErrors["version"] = tr(
+          "The version must be greater than the published one ({tag}).",
+          { tag: resource.tag },
+        );
       }
     }
 
@@ -1706,14 +1794,14 @@ export function mountSubmitView(
     if (resource.type === "plugin") {
       sendVersion = check.pluginVersion;
       if (sendVersion === null) {
-        fieldErrors["version"] = "Escribe la versión.";
+        fieldErrors["version"] = tr("Write the version.");
         render();
         return;
       }
     } else {
       sendVersion = versionValue;
       if (sendVersion === null) {
-        fieldErrors["version"] = "Escribe la versión.";
+        fieldErrors["version"] = tr("Write the version.");
         render();
         return;
       }
@@ -1724,8 +1812,10 @@ export function mountSubmitView(
       resource.tag !== "" &&
       compareVersions(stripTag(sendVersion), stripTag(resource.tag)) <= 0
     ) {
-      fieldErrors["version"] =
-        `La versión tiene que ser mayor que la publicada (${resource.tag}).`;
+      fieldErrors["version"] = tr(
+        "The version must be greater than the published one ({tag}).",
+        { tag: resource.tag },
+      );
       render();
       return;
     }
@@ -1770,7 +1860,6 @@ export function mountSubmitView(
         : null;
     sent = true;
     success = {
-      message: "Versión enviada. El equipo de moderación la revisará.",
       issueUrl,
       version: true,
       code: null,
@@ -1780,7 +1869,7 @@ export function mountSubmitView(
 
   function screenshotsError(): string | null {
     if (screenshots.length > MAX_SCREENSHOTS) {
-      return "Como máximo 8 capturas.";
+      return tr("At most 8 screenshots.");
     }
     for (const item of screenshots) {
       const rejection = screenshotRejection(item.file);
@@ -1880,6 +1969,9 @@ export function mountSubmitView(
   startInitialVersion();
 
   return {
+    relocalize(): void {
+      render();
+    },
     dispose(): void {
       disposed = true;
       pendingProceed = null;
@@ -1909,10 +2001,10 @@ export function mountSubmitView(
         confirming = true;
         void ctx.ui
           .showConfirmDialog({
-            title: "Descartar el envío",
-            message: "Si sales, se pierde lo que has rellenado.",
-            confirmLabel: "Descartar",
-            cancelLabel: "Seguir editando",
+            title: tr("Discard the submission"),
+            message: tr("If you leave, what you have filled in will be lost."),
+            confirmLabel: tr("Discard"),
+            cancelLabel: tr("Keep editing"),
           })
           .then((confirmed) => {
             confirming = false;

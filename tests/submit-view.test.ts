@@ -13,6 +13,8 @@ import type { Store, StoreSnapshot } from "../src/store.js";
 import { mountSubmitView } from "../src/submit-view.js";
 import { removeStyles } from "../src/styles.js";
 import type { ModContext } from "../src/vendor/mod-api.js";
+import { installI18n } from "./fake-i18n.js";
+import type { InstalledI18n } from "./fake-i18n.js";
 import { createFakeFs } from "./fake-fs.js";
 import type { FakeFs } from "./fake-fs.js";
 
@@ -68,6 +70,8 @@ interface Fake {
   storage: Map<string, unknown>;
 }
 
+let activeI18n: InstalledI18n | null = null;
+
 function createFake(initialSession: Session | null): Fake {
   const storage = new Map<string, unknown>();
   if (initialSession !== null) {
@@ -103,6 +107,7 @@ function createFake(initialSession: Session | null): Fake {
   } as unknown as ModContext;
   const sessions = createSessionStore(ctx);
   void sessions.load();
+  activeI18n = installI18n(ctx);
   return { ctx, sessions, storage };
 }
 
@@ -179,6 +184,8 @@ async function openAnonymousTicket(panel: HTMLElement): Promise<void> {
 }
 
 afterEach(() => {
+  activeI18n?.dispose();
+  activeI18n = null;
   vi.useRealTimers();
   document.body.replaceChildren();
   removeStyles(document);

@@ -1,4 +1,5 @@
 import { apiRequest } from "./api.js";
+import { tr } from "./i18n.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 export const SESSION_KEY = "session";
@@ -170,7 +171,7 @@ export function startLogin(
       } catch {
         finish({
           state: "error",
-          message: "No se ha podido guardar la sesión.",
+          message: tr("Could not save the session."),
         });
         return;
       }
