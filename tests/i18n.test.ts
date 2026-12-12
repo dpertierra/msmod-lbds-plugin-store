@@ -108,6 +108,11 @@ function formatForTest(
   });
 }
 
+// The Mods menu item is registered with its English source so Maker Studio
+// re-translates it with this mod's dictionary on every menu render. It never
+// goes through tr(), so `trLiterals()` does not discover it.
+const MENU_SOURCE_KEYS = ["LBDS Store…"];
+
 function coreLabel(): string {
   return statusView(
     { name: "Plugin" } as Resource,
@@ -118,7 +123,9 @@ function coreLabel(): string {
 describe("translations", () => {
   it("keeps ES in sync with every tr() literal in src", () => {
     const literals = trLiterals();
-    expect([...new Set(literals)].sort()).toEqual(Object.keys(ES).sort());
+    expect([...new Set([...literals, ...MENU_SOURCE_KEYS])].sort()).toEqual(
+      Object.keys(ES).sort(),
+    );
   });
 
   it("has a CORE_EN entry for exactly every CORE_MESSAGES template", () => {

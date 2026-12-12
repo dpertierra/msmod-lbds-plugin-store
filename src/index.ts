@@ -26,8 +26,8 @@ export function activate(ctx: ModContext): void {
   function registerMenu(): void {
     menu?.dispose();
     menu = ctx.menu.registerMenuItem({
-      menu: "Tools",
-      label: tr("LBDS Store…"),
+      menu: "Mods",
+      label: "LBDS Store…",
       icon: ICON,
       handler: () => {
         dialog?.open();
@@ -52,7 +52,6 @@ export function activate(ctx: ModContext): void {
   registerToolbar();
 
   localeChanged = ctx.i18n.onChanged(() => {
-    registerMenu();
     registerToolbar();
     dialog?.relocalize();
   });
