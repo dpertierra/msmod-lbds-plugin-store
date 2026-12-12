@@ -66,8 +66,6 @@ interface Fake {
   ctx: ModContext;
   sessions: SessionStore;
   storage: Map<string, unknown>;
-  closeDialog: () => void;
-  closeCalls: () => number;
 }
 
 function createFake(initialSession: Session | null): Fake {
@@ -75,10 +73,6 @@ function createFake(initialSession: Session | null): Fake {
   if (initialSession !== null) {
     storage.set(SESSION_KEY, initialSession);
   }
-  let closes = 0;
-  const closeDialog = (): void => {
-    closes += 1;
-  };
   const ctx = {
     storage: {
       async get<T>(key: string, fallback?: T): Promise<T | undefined> {
@@ -109,7 +103,7 @@ function createFake(initialSession: Session | null): Fake {
   } as unknown as ModContext;
   const sessions = createSessionStore(ctx);
   void sessions.load();
-  return { ctx, sessions, storage, closeDialog, closeCalls: () => closes };
+  return { ctx, sessions, storage };
 }
 
 function fakeStore(fs: FakeFs, gameRoot: string | null): Store {
@@ -204,7 +198,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
 
@@ -242,7 +235,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await vi.advanceTimersByTimeAsync(0);
     await openAnonymousTicket(panel);
@@ -314,7 +306,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await vi.advanceTimersByTimeAsync(0);
     await openAnonymousTicket(panel);
@@ -346,7 +337,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
     expect(panel.textContent).toContain("Sesión iniciada como @diego.");
@@ -421,7 +411,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
     await choosePlugin(panel);
@@ -465,7 +454,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
 
@@ -506,7 +494,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
 
@@ -524,7 +511,7 @@ describe("mountSubmitView", () => {
     view.dispose();
   });
 
-  it("asks before closing with unsaved changes and closes on confirm", async () => {
+  it("asks before leaving with unsaved changes and runs proceed once on confirm", async () => {
     const fake = createFake(SESSION);
     vi.stubGlobal("fetch", vi.fn());
     const panel = document.createElement("div");
@@ -535,25 +522,79 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
     );
     await settle();
 
     setInput(panel, "#ms-name", "Algo escrito");
-    expect(view.requestClose()).toBe(false);
+    const proceed = vi.fn();
+    expect(view.requestClose(proceed)).toBe(false);
 
     const confirm = (fake.ctx.ui.showConfirmDialog as unknown as {
       mock: { calls: unknown[][] };
     }).mock.calls[0]?.[0];
     expect(confirm).toEqual({
       title: "Descartar el envío",
-      message: "Si cierras, se pierde lo que has rellenado.",
+      message: "Si sales, se pierde lo que has rellenado.",
       confirmLabel: "Descartar",
       cancelLabel: "Seguir editando",
     });
 
     await settle();
-    expect(fake.closeCalls()).toBe(1);
+    expect(proceed).toHaveBeenCalledTimes(1);
+    view.dispose();
+  });
+
+  it("does not run proceed when the maker keeps editing", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    (
+      fake.ctx.ui.showConfirmDialog as unknown as {
+        mockResolvedValue(value: boolean): void;
+      }
+    ).mockResolvedValue(false);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    setInput(panel, "#ms-name", "Algo escrito");
+    const proceed = vi.fn();
+    expect(view.requestClose(proceed)).toBe(false);
+    await settle();
+    expect(proceed).not.toHaveBeenCalled();
+    view.dispose();
+  });
+
+  it("keeps the last proceed when another request arrives while confirming", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    setInput(panel, "#ms-name", "Algo escrito");
+    const first = vi.fn();
+    const second = vi.fn();
+    expect(view.requestClose(first)).toBe(false);
+    expect(view.requestClose(second)).toBe(false);
+    expect(fake.ctx.ui.showConfirmDialog).toHaveBeenCalledTimes(1);
+
+    await settle();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
     view.dispose();
   });
 
@@ -586,7 +627,6 @@ describe("mountSubmitView", () => {
       fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
       fake.sessions,
       panel,
-      fake.closeDialog,
       { initialVersionFor: "res-1" },
     );
     await settle();

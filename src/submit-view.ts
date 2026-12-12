@@ -90,7 +90,7 @@ interface SuccessView {
 
 export interface SubmitView {
   dispose(): void;
-  requestClose(): boolean;
+  requestClose(proceed: () => void): boolean;
 }
 
 export interface SubmitViewOptions {
@@ -252,7 +252,6 @@ export function mountSubmitView(
   store: Store,
   sessions: SessionStore,
   host: HTMLElement,
-  closeDialog: () => void = () => {},
   options: SubmitViewOptions = {},
 ): SubmitView {
   const doc = host.ownerDocument;
@@ -297,6 +296,7 @@ export function mountSubmitView(
   let sent = false;
   let success: SuccessView | null = null;
   let confirming = false;
+  let pendingProceed: (() => void) | null = null;
   let disposed = false;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1882,6 +1882,7 @@ export function mountSubmitView(
   return {
     dispose(): void {
       disposed = true;
+      pendingProceed = null;
       unsubscribe();
       unsubscribeSessions();
       login?.cancel();
@@ -1896,30 +1897,34 @@ export function mountSubmitView(
       screenshots = [];
       host.replaceChildren();
     },
-    requestClose(): boolean {
+    requestClose(proceed: () => void): boolean {
       if (sending) {
         return false;
       }
       if (sent || !isDirty()) {
         return true;
       }
+      pendingProceed = proceed;
       if (!confirming) {
         confirming = true;
         void ctx.ui
           .showConfirmDialog({
             title: "Descartar el envío",
-            message: "Si cierras, se pierde lo que has rellenado.",
+            message: "Si sales, se pierde lo que has rellenado.",
             confirmLabel: "Descartar",
             cancelLabel: "Seguir editando",
           })
           .then((confirmed) => {
             confirming = false;
+            const run = pendingProceed;
+            pendingProceed = null;
             if (confirmed && !disposed) {
-              closeDialog();
+              run?.();
             }
           })
           .catch(() => {
             confirming = false;
+            pendingProceed = null;
           });
       }
       return false;

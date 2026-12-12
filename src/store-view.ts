@@ -91,7 +91,7 @@ export function mountStoreView(
   ctx: ModContext,
   store: Store,
   host: HTMLElement,
-): { dispose(): void; requestClose(): boolean } {
+): { dispose(): void; requestClose(proceed: () => void): boolean } {
   const doc = host.ownerDocument;
   ensureStyles(doc);
   host.classList.add("lbds-store");
@@ -406,7 +406,7 @@ export function mountStoreView(
       host.classList.remove("lbds-store");
       host.replaceChildren();
     },
-    requestClose(): boolean {
+    requestClose(_proceed: () => void): boolean {
       return sheet.requestClose();
     },
   };
