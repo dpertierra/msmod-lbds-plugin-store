@@ -181,7 +181,7 @@ export function mountMyView(
     card.append(meta);
 
     const actions = doc.createElement("div");
-    actions.className = "lbds-card-actions";
+    actions.className = "lbds-card-actions lbds-my-actions";
 
     if (resource.type !== "external") {
       const upload = button(doc, "Subir versión nueva", "ms-btn primary");
