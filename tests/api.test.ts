@@ -34,6 +34,25 @@ describe("apiRequest", () => {
     expect(init.headers).toMatchObject({ Authorization: "Bearer abc" });
   });
 
+  it("sends a ticket as an Authorization Ticket header", async () => {
+    const fetchMock = vi.fn(async () => response({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiRequest("/submissions", {
+      method: "POST",
+      ticket: "ticket-123",
+      token: "ignored",
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(init.headers).toMatchObject({
+      Authorization: "Ticket ticket-123",
+    });
+  });
+
   it("sends JSON with its content type", async () => {
     const fetchMock = vi.fn(async () => response({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);

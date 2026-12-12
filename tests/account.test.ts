@@ -180,6 +180,85 @@ describe("startLogin", () => {
       { state: "error", message: "Demasiados intentos." },
     ]);
   });
+
+  it("asks for anonymous mode in the start request", async () => {
+    const fake = createFake();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(START))
+      .mockResolvedValue(response({ ok: true, status: "pending" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const handle = startLogin(fake.ctx, () => {}, "anonymous");
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.labasedesky.es/auth/app/start");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify({ mode: "anonymous" }));
+    expect(init.headers).toMatchObject({
+      "Content-Type": "application/json",
+    });
+    handle.cancel();
+  });
+
+  it("returns the ticket without saving anything", async () => {
+    const fake = createFake();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(START))
+      .mockResolvedValueOnce(
+        response({ ok: true, status: "approved", ticket: "ticket-123" }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const states: LoginState[] = [];
+    startLogin(
+      fake.ctx,
+      (state) => {
+        states.push(state);
+      },
+      "anonymous",
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(states.at(-1)).toEqual({
+      state: "ticket",
+      ticket: "ticket-123",
+    });
+    expect(fake.storage.has(SESSION_KEY)).toBe(false);
+  });
+
+  it("saves the session when anonymous mode ends with a token", async () => {
+    const fake = createFake();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response(START))
+      .mockResolvedValueOnce(response(APPROVED));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const states: LoginState[] = [];
+    startLogin(
+      fake.ctx,
+      (state) => {
+        states.push(state);
+      },
+      "anonymous",
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(states.at(-1)?.state).toBe("done");
+    const stored = fake.storage.get(SESSION_KEY) as Session;
+    expect(stored.token).toBe("token-123");
+  });
 });
 
 describe("accountLabel", () => {

@@ -19,6 +19,7 @@ import { accountLabel, clearSession, loadSession, startLogin } from "./account.j
 import type {
   AccountIdentity,
   LoginHandle,
+  LoginMode,
   LoginState,
   Session,
 } from "./account.js";
@@ -84,6 +85,7 @@ interface SuccessView {
   message: string;
   issueUrl: string | null;
   version: boolean;
+  code: string | null;
 }
 
 export interface SubmitView {
@@ -248,8 +250,10 @@ export function mountSubmitView(
   ensureStyles(doc);
 
   let session: Session | null = null;
+  let ticket: string | null = null;
   let authMessage: string | null = null;
   let loginView: LoginState | null = null;
+  let loginMode: LoginMode = "account";
   let login: LoginHandle | null = null;
 
   let mode: Mode = "new";
@@ -282,6 +286,7 @@ export function mountSubmitView(
   let success: SuccessView | null = null;
   let confirming = false;
   let disposed = false;
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   let fieldErrors: Record<string, string> = {};
   let summaryMessages: string[] = [];
@@ -349,28 +354,45 @@ export function mountSubmitView(
     render();
   }
 
-  function beginLogin(): void {
+  function beginLogin(requestedMode: LoginMode): void {
+    loginMode = requestedMode;
     login?.cancel();
     authMessage = null;
     loginView = null;
-    login = startLogin(ctx, (state) => {
-      if (disposed) {
-        return;
-      }
-      if (state.state === "done") {
-        session = state.session;
-        login = null;
-        loginView = null;
-        authMessage = null;
+    ticket = null;
+    login = startLogin(
+      ctx,
+      (state) => {
+        if (disposed) {
+          return;
+        }
+        if (state.state === "ticket") {
+          resetForm();
+          ticket = state.ticket;
+          login = null;
+          loginView = null;
+          authMessage = null;
+          mode = "new";
+          render();
+          return;
+        }
+        if (state.state === "done") {
+          session = state.session;
+          ticket = null;
+          login = null;
+          loginView = null;
+          authMessage = null;
+          render();
+          return;
+        }
+        if (state.state !== "waiting") {
+          login = null;
+        }
+        loginView = state;
         render();
-        return;
-      }
-      if (state.state !== "waiting") {
-        login = null;
-      }
-      loginView = state;
-      render();
-    });
+      },
+      requestedMode,
+    );
     render();
   }
 
@@ -1044,7 +1066,9 @@ export function mountSubmitView(
     body.className = "ms-submit-body";
     root.append(body);
 
-    renderMode(doc, body);
+    if (ticket === null) {
+      renderMode(doc, body);
+    }
 
     if (mode === "version") {
       if (myResources === null) {
@@ -1123,10 +1147,14 @@ export function mountSubmitView(
       container.append(
         paragraph(
           doc,
-          "Para enviar recursos desde Maker Studio necesitas una cuenta de GitLab o de Discord. Se inicia sesión en el navegador.",
+          "Para enviar recursos desde Maker Studio puedes iniciar sesión con tu cuenta de GitLab o de Discord, o enviar sin cuenta. Las dos cosas se hacen en el navegador.",
           "ms-login-intro",
         ),
-        actionRow(doc, loginAction(doc, "Iniciar sesión")),
+        actionRow(
+          doc,
+          loginAction(doc, "Iniciar sesión", "account"),
+          loginAction(doc, "Enviar sin cuenta", "anonymous", "ms-btn secondary"),
+        ),
       );
       return;
     }
@@ -1160,8 +1188,12 @@ export function mountSubmitView(
     if (loginView.state === "expired") {
       container.append(paragraph(doc, "El código ha caducado.", "ms-error"));
       container.append(
-        actionRow(doc, loginAction(doc, "Volver a empezar")),
+        actionRow(doc, loginAction(doc, "Volver a empezar", loginMode)),
       );
+      return;
+    }
+
+    if (loginView.state === "ticket") {
       return;
     }
 
@@ -1169,13 +1201,20 @@ export function mountSubmitView(
     message.setAttribute("role", "alert");
     container.append(
       message,
-      actionRow(doc, loginAction(doc, "Volver a intentar")),
+      actionRow(doc, loginAction(doc, "Volver a intentar", loginMode)),
     );
   }
 
-  function loginAction(doc: Document, label: string): HTMLButtonElement {
-    const action = button(doc, label, "ms-btn primary");
-    action.addEventListener("click", beginLogin);
+  function loginAction(
+    doc: Document,
+    label: string,
+    mode: LoginMode,
+    className = "ms-btn primary",
+  ): HTMLButtonElement {
+    const action = button(doc, label, className);
+    action.addEventListener("click", () => {
+      beginLogin(mode);
+    });
     return action;
   }
 
@@ -1186,12 +1225,51 @@ export function mountSubmitView(
     const container = doc.createElement("div");
     container.className = "ms-success";
     container.tabIndex = -1;
-    container.append(
-      paragraph(doc, success.message, "ms-success-message"),
-    );
+    container.append(paragraph(doc, success.message, "ms-success-message"));
+
+    const code = success.code;
+    if (code !== null) {
+      const codeElement = doc.createElement("p");
+      codeElement.className = "ms-code";
+      codeElement.textContent = code;
+      container.append(
+        codeElement,
+        paragraph(
+          doc,
+          "Guárdalo en un lugar seguro: es la única forma de gestionar tu recurso sin cuenta y no lo volveremos a mostrar.",
+          "ms-help",
+        ),
+      );
+    }
 
     const actions = doc.createElement("div");
     actions.className = "ms-actions";
+    if (code !== null) {
+      const copy = button(doc, "Copiar código", "ms-btn secondary");
+      copy.addEventListener("click", () => {
+        void (async () => {
+          try {
+            await ctx.clipboard.writeText(code);
+          } catch {
+            return;
+          }
+          if (disposed || success?.code !== code) {
+            return;
+          }
+          copy.textContent = "Copiado";
+          if (copyTimer !== null) {
+            clearTimeout(copyTimer);
+          }
+          copyTimer = setTimeout(() => {
+            copyTimer = null;
+            if (!disposed) {
+              copy.textContent = "Copiar código";
+            }
+          }, 2000);
+        })();
+      });
+      actions.append(copy);
+    }
     if (success.issueUrl !== null) {
       const view = button(doc, "Ver la solicitud", "ms-btn primary");
       view.addEventListener("click", () => {
@@ -1210,6 +1288,29 @@ export function mountSubmitView(
     container.append(actions);
     root.append(container);
     container.focus();
+  }
+
+  function renderTicketHeader(doc: Document, root: HTMLElement): void {
+    const header = doc.createElement("header");
+    header.className = "ms-submit-header";
+    header.append(
+      paragraph(
+        doc,
+        "Vas a enviar sin cuenta. Al terminar recibirás un código para gestionar el recurso.",
+        "ms-account",
+      ),
+    );
+    const cancel = button(doc, "Cancelar", "ms-btn secondary");
+    cancel.addEventListener("click", () => {
+      resetForm();
+      ticket = null;
+      login = null;
+      loginView = null;
+      authMessage = null;
+      render();
+    });
+    header.append(cancel);
+    root.append(header);
   }
 
   function renderHeader(doc: Document, root: HTMLElement): void {
@@ -1256,13 +1357,17 @@ export function mountSubmitView(
 
     renderHeader(doc, root);
 
-    if (session === null) {
-      renderLogin(doc, root);
-      return;
+    if (ticket !== null && success === null) {
+      renderTicketHeader(doc, root);
     }
 
     if (success !== null) {
       renderSuccess(doc, root);
+      return;
+    }
+
+    if (session === null && ticket === null) {
+      renderLogin(doc, root);
       return;
     }
 
@@ -1450,11 +1555,16 @@ export function mountSubmitView(
 
     sending = true;
     render();
-    const result = await apiRequest<{ issue_url?: string }>("/submissions", {
-      method: "POST",
-      token: session?.token ?? null,
-      form: data,
-    });
+    const activeTicket = ticket;
+    const result = await apiRequest<{ issue_url?: string; code?: string }>(
+      "/submissions",
+      {
+        method: "POST",
+        token: activeTicket === null ? session?.token ?? null : null,
+        ticket: activeTicket,
+        form: data,
+      },
+    );
     sending = false;
     if (disposed) {
       return;
@@ -1462,6 +1572,15 @@ export function mountSubmitView(
 
     if (!result.ok) {
       if (result.status === 401) {
+        if (activeTicket !== null) {
+          resetForm();
+          ticket = null;
+          login = null;
+          loginView = null;
+          authMessage = result.error;
+          render();
+          return;
+        }
         await handleUnauthorized();
         return;
       }
@@ -1474,12 +1593,20 @@ export function mountSubmitView(
       typeof result.data.issue_url === "string"
         ? result.data.issue_url
         : null;
+    const code =
+      activeTicket !== null && typeof result.data.code === "string"
+        ? result.data.code
+        : null;
+    if (activeTicket !== null) {
+      ticket = null;
+    }
     sent = true;
     success = {
       message:
         "Recurso enviado. El equipo de moderación lo revisará y te avisará.",
       issueUrl,
       version: false,
+      code,
     };
     render();
   }
@@ -1613,6 +1740,7 @@ export function mountSubmitView(
       message: "Versión enviada. El equipo de moderación la revisará.",
       issueUrl,
       version: true,
+      code: null,
     };
     render();
   }
@@ -1725,6 +1853,10 @@ export function mountSubmitView(
       unsubscribe();
       login?.cancel();
       login = null;
+      if (copyTimer !== null) {
+        clearTimeout(copyTimer);
+        copyTimer = null;
+      }
       for (const item of screenshots) {
         URL.revokeObjectURL(item.url);
       }
