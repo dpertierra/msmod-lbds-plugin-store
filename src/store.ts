@@ -3,6 +3,7 @@ import type { ProjectFs, ProjectState } from "@la-base-de-sky/catalog-core";
 import { CatalogIndexSchema } from "@la-base-de-sky/catalog-schema";
 import type { CatalogIndex } from "@la-base-de-sky/catalog-schema";
 
+import { tr } from "./i18n.js";
 import { createModProjectFs } from "./project-fs.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
@@ -101,7 +102,9 @@ export class Store {
     } catch (error) {
       this.ctx.log.warn("No se pudo leer el estado del proyecto", error);
       this.update({
-        projectStateError: `No se pudo leer el estado del proyecto: ${errorMessage(error)}`,
+        projectStateError: tr("Could not read the project state: {error}", {
+          error: errorMessage(error),
+        }),
       });
     }
   }
@@ -148,13 +151,17 @@ export class Store {
         projectState = await readProjectState(this.fs);
       } catch (error) {
         this.ctx.log.warn("No se pudo leer el estado del proyecto", error);
-        projectStateError = `No se pudo leer el estado del proyecto: ${errorMessage(error)}`;
+        projectStateError = tr("Could not read the project state: {error}", {
+          error: errorMessage(error),
+        });
       }
 
       try {
         catalog = await fetchCatalog();
       } catch (error) {
-        catalogError = `No se pudo cargar el catálogo: ${errorMessage(error)}`;
+        catalogError = tr("Could not load the catalog: {error}", {
+          error: errorMessage(error),
+        });
       }
     }
 

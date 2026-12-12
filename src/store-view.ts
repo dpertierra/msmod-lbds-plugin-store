@@ -5,23 +5,23 @@ import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 import { createSheetUi } from "./dialog.js";
 import { filterResources } from "./filters.js";
 import type { StatusFilter, TypeFilter } from "./filters.js";
+import { tr } from "./i18n.js";
 import { ensureStyles } from "./styles.js";
 import type { Store, StoreSnapshot } from "./store.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
-const NOT_LBDS =
-  "Este proyecto no es de La Base de Sky. La tienda solo funciona con proyectos de LBDS.";
-const NO_PROJECT =
-  "No hay ningún proyecto abierto. Abre un proyecto de La Base de Sky para usar la tienda.";
-const NO_RESULTS = "No hay recursos que coincidan con la búsqueda.";
-const LOADING = "Cargando catálogo…";
-
-const TYPE_LABELS: Record<ResourceType, string> = {
-  plugin: "Plugin",
-  graphics: "Gráficos",
-  audio: "Audio",
-  external: "Herramienta externa",
-};
+function typeLabel(type: ResourceType): string {
+  switch (type) {
+    case "plugin":
+      return tr("Plugin");
+    case "graphics":
+      return tr("Graphics");
+    case "audio":
+      return tr("Audio");
+    case "external":
+      return tr("External tool");
+  }
+}
 
 function createButton(
   doc: Document,
@@ -35,18 +35,35 @@ function createButton(
   return button;
 }
 
-function createSelect(
-  doc: Document,
+function setSelectOptions(
+  select: HTMLSelectElement,
   options: ReadonlyArray<{ value: string; label: string }>,
-): HTMLSelectElement {
-  const select = doc.createElement("select");
+): void {
+  const value = select.value;
+  select.replaceChildren();
   for (const option of options) {
-    const entry = doc.createElement("option");
+    const entry = select.ownerDocument.createElement("option");
     entry.value = option.value;
     entry.textContent = option.label;
     select.append(entry);
   }
+  select.value = value;
+}
+
+function createSelect(
+  doc: Document,
+  options: ReadonlyArray<{ value: string; label: string }> = [],
+): HTMLSelectElement {
+  const select = doc.createElement("select");
+  setSelectOptions(select, options);
   return select;
+}
+
+function setFieldLabel(field: HTMLLabelElement, label: string): void {
+  const caption = field.querySelector(".ms-label");
+  if (caption !== null) {
+    caption.textContent = label;
+  }
 }
 
 function createField(
@@ -80,7 +97,9 @@ function resourceUrl(resource: Resource): string {
 }
 
 function countLabel(count: number): string {
-  return count === 1 ? "1 recurso" : `${count} recursos`;
+  return count === 1
+    ? tr("1 resource")
+    : tr("{count} resources", { count });
 }
 
 function errorMessage(error: unknown): string {
@@ -91,7 +110,11 @@ export function mountStoreView(
   ctx: ModContext,
   store: Store,
   host: HTMLElement,
-): { dispose(): void; requestClose(proceed: () => void): boolean } {
+): {
+  dispose(): void;
+  relocalize(): void;
+  requestClose(proceed: () => void): boolean;
+} {
   const doc = host.ownerDocument;
   ensureStyles(doc);
   host.classList.add("lbds-store");
@@ -113,7 +136,7 @@ export function mountStoreView(
   const version = doc.createElement("div");
   version.className = "lbds-version";
   headerText.append(projectName, version);
-  const refresh = createButton(doc, "Actualizar lista", "ms-btn");
+  const refresh = createButton(doc, "", "ms-btn");
   refresh.addEventListener("click", () => {
     void store.load();
   });
@@ -121,42 +144,31 @@ export function mountStoreView(
 
   const search = doc.createElement("input");
   search.type = "search";
-  search.placeholder = "Nombre, descripción, etiqueta o autor";
+  search.placeholder = "";
   search.autocomplete = "off";
   search.addEventListener("input", () => {
     filters.query = search.value;
     render();
   });
 
-  const statusSelect = createSelect(doc, [
-    { value: "all", label: "Todos" },
-    { value: "installed", label: "Instalados" },
-    { value: "update", label: "Con actualización" },
-    { value: "not-installed", label: "No instalados" },
-  ]);
+  const statusSelect = createSelect(doc);
   statusSelect.addEventListener("change", () => {
     filters.status = statusSelect.value as StatusFilter;
     render();
   });
 
-  const typeSelect = createSelect(doc, [
-    { value: "all", label: "Todos" },
-    { value: "plugin", label: "Plugins" },
-    { value: "graphics", label: "Gráficos" },
-    { value: "audio", label: "Audio" },
-  ]);
+  const typeSelect = createSelect(doc);
   typeSelect.addEventListener("change", () => {
     filters.type = typeSelect.value as TypeFilter;
     render();
   });
 
+  const searchField = createField(doc, "", search, "lbds-search");
+  const statusField = createField(doc, "", statusSelect);
+  const typeField = createField(doc, "", typeSelect);
   const toolbar = doc.createElement("div");
   toolbar.className = "ms-toolbar lbds-filters";
-  toolbar.append(
-    createField(doc, "Buscar", search, "lbds-search"),
-    createField(doc, "Estado", statusSelect),
-    createField(doc, "Tipo", typeSelect),
-  );
+  toolbar.append(searchField, statusField, typeField);
 
   const count = doc.createElement("p");
   count.className = "lbds-count";
@@ -175,7 +187,7 @@ export function mountStoreView(
 
   function showRetry(text: string): void {
     const notice = createNotice(doc, text, "danger");
-    const retry = createButton(doc, "Reintentar", "ms-btn");
+    const retry = createButton(doc, tr("Retry"), "ms-btn");
     retry.addEventListener("click", () => {
       void store.load();
     });
@@ -196,7 +208,9 @@ export function mountStoreView(
     resource: Resource,
     state: ProjectState,
   ): HTMLElement {
-    const view = statusView(resource, resourceStatus(resource, state));
+    const view = statusView(resource, resourceStatus(resource, state), {
+      installerName: tr("the store"),
+    });
 
     const card = doc.createElement("article");
     card.className = "ms-card lbds-card";
@@ -215,7 +229,7 @@ export function mountStoreView(
     }
     card.append(head);
 
-    const metaParts = [TYPE_LABELS[resource.type]];
+    const metaParts = [typeLabel(resource.type)];
     if (resource.release !== null) {
       metaParts.push(resource.release.tag);
     }
@@ -230,7 +244,7 @@ export function mountStoreView(
         ? "lbds-card-description lbds-muted"
         : "lbds-card-description";
     description.textContent =
-      resource.description === "" ? "Sin descripción" : resource.description;
+      resource.description === "" ? tr("No description") : resource.description;
     card.append(description);
 
     if (view.label !== "") {
@@ -260,7 +274,7 @@ export function mountStoreView(
       });
       actions.append(button);
     });
-    const web = createButton(doc, "Ver en la web", "ms-btn ghost");
+    const web = createButton(doc, tr("View on the web"), "ms-btn ghost");
     web.addEventListener("click", () => {
       void ctx.ui.openUrl(resourceUrl(resource));
     });
@@ -291,12 +305,14 @@ export function mountStoreView(
           download: async (resource: Resource): Promise<Uint8Array> => {
             const url = resource.release?.zip.url;
             if (url === undefined) {
-              throw new Error("Este recurso no tiene ZIP.");
+              throw new Error(tr("This resource has no ZIP."));
             }
             const response = await fetch(url);
             if (!response.ok) {
               throw new Error(
-                `No se pudo descargar el recurso (HTTP ${response.status}).`,
+                tr("Could not download the resource (HTTP {status}).", {
+                  status: response.status,
+                }),
               );
             }
             return new Uint8Array(await response.arrayBuffer());
@@ -305,8 +321,8 @@ export function mountStoreView(
             await store.reloadProjectState();
           },
           ui,
-          installerName: "la tienda",
-          debugButtonLabel: "Ejecutar en modo debug",
+          installerName: tr("the store"),
+          debugButtonLabel: tr("Run in debug mode"),
         },
         id,
         kind,
@@ -318,8 +334,9 @@ export function mountStoreView(
         const status = await ctx.editor.runGame();
         if (status === "already_running") {
           ctx.ui.showToast({
-            message:
-              "El juego ya está abierto: ciérralo y vuelve a abrirlo en modo debug.",
+            message: tr(
+              "The game is already open: close it and open it again in debug mode.",
+            ),
             level: "warn",
           });
         }
@@ -327,7 +344,9 @@ export function mountStoreView(
     } catch (error) {
       ctx.log.warn("La acción de la Tienda LBDS ha fallado", error);
       ctx.ui.showToast({
-        message: `La acción no se ha completado: ${errorMessage(error)}`,
+        message: tr("The action could not be completed: {error}", {
+          error: errorMessage(error),
+        }),
         level: "error",
       });
     } finally {
@@ -339,23 +358,48 @@ export function mountStoreView(
 
   function render(): void {
     const snapshot: StoreSnapshot = store.snapshot;
-    projectName.textContent = snapshot.projectName ?? "Sin proyecto";
+    refresh.textContent = tr("Refresh list");
+    refresh.disabled = snapshot.loading || actionBusy;
+    search.placeholder = tr("Name, description, tag or author");
+    setFieldLabel(searchField, tr("Search"));
+    setFieldLabel(statusField, tr("Status"));
+    setFieldLabel(typeField, tr("Type"));
+    setSelectOptions(statusSelect, [
+      { value: "all", label: tr("All") },
+      { value: "installed", label: tr("Installed") },
+      { value: "update", label: tr("With update") },
+      { value: "not-installed", label: tr("Not installed") },
+    ]);
+    setSelectOptions(typeSelect, [
+      { value: "all", label: tr("All") },
+      { value: "plugin", label: tr("Plugins") },
+      { value: "graphics", label: tr("Graphics") },
+      { value: "audio", label: tr("Audio") },
+    ]);
+    projectName.textContent = snapshot.projectName ?? tr("No project");
     version.textContent =
       snapshot.lbdsVersion === null
-        ? "Versión de LBDS desconocida"
+        ? tr("Unknown LBDS version")
         : `LBDS ${snapshot.lbdsVersion}`;
-    refresh.disabled = snapshot.loading || actionBusy;
 
     message.replaceChildren();
     list.replaceChildren();
     count.hidden = true;
 
     if (snapshot.gameRoot === null) {
-      showNotice(NO_PROJECT);
+      showNotice(
+        tr(
+          "No project is open. Open a La Base de Sky project to use the store.",
+        ),
+      );
       return;
     }
     if (snapshot.loaded && !snapshot.isLbdsProject) {
-      showNotice(NOT_LBDS);
+      showNotice(
+        tr(
+          "This project is not from La Base de Sky. The store only works with LBDS projects.",
+        ),
+      );
       return;
     }
     if (snapshot.catalogError !== null) {
@@ -367,7 +411,7 @@ export function mountStoreView(
       return;
     }
     if (snapshot.catalog === null || snapshot.projectState === null) {
-      showEmpty(LOADING);
+      showEmpty(tr("Loading catalog…"));
       return;
     }
 
@@ -380,7 +424,7 @@ export function mountStoreView(
     count.textContent = countLabel(visible.length);
 
     if (visible.length === 0) {
-      showEmpty(NO_RESULTS);
+      showEmpty(tr("No resources match the search."));
       return;
     }
     for (const resource of visible) {
@@ -399,6 +443,9 @@ export function mountStoreView(
   }, 2000);
 
   return {
+    relocalize(): void {
+      render();
+    },
     dispose(): void {
       unsubscribe();
       clearInterval(timer);

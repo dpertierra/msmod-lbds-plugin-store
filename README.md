@@ -2,6 +2,8 @@
 
 Mod del editor **Maker Studio** que trae el catálogo de [La Base de Sky](https://recursos.labasedesky.es) al proyecto abierto: instalar, actualizar, reparar y desinstalar plugins, gráficos y audio sin salir del editor.
 
+El mod sigue el idioma del editor: se muestra en español si el editor está en español y en inglés en cualquier otro caso.
+
 ## Qué hace
 
 - Diálogo **Tienda LBDS** con todos los recursos del catálogo, buscables y filtrables.

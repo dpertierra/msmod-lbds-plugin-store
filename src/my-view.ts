@@ -1,21 +1,25 @@
 import type { FichaType } from "@la-base-de-sky/catalog-core";
 
 import { apiRequest } from "./api.js";
+import { isSpanish, tr } from "./i18n.js";
 import type { SessionStore } from "./session-store.js";
 import { ensureStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 const MY_URL = "https://recursos.labasedesky.es/mis-recursos/";
-const LOADING = "Cargando tus recursos…";
-const LINK_NOTICE =
-  "Tus recursos enviados con Discord pueden pasar a tu cuenta de GitLab. Serás Maintainer de sus repositorios y podrás subir cambios directamente.";
 
-const TYPE_LABELS: Record<FichaType | "external", string> = {
-  plugin: "Plugin",
-  graphics: "Gráficos",
-  audio: "Audio",
-  external: "Herramienta externa",
-};
+function typeLabel(type: FichaType | "external"): string {
+  switch (type) {
+    case "plugin":
+      return tr("Plugin");
+    case "graphics":
+      return tr("Graphics");
+    case "audio":
+      return tr("Audio");
+    case "external":
+      return tr("External tool");
+  }
+}
 
 export type MyResourceType = FichaType | "external";
 
@@ -62,6 +66,7 @@ export interface MyViewOptions {
 
 export interface MyView {
   dispose(): void;
+  relocalize(): void;
   requestClose(proceed: () => void): boolean;
 }
 
@@ -106,7 +111,7 @@ function searchText(resource: MyResource): string {
     [
       resource.name,
       resource.id,
-      TYPE_LABELS[resource.type] ?? resource.type,
+      typeLabel(resource.type),
     ].join(" "),
   );
 }
@@ -120,7 +125,7 @@ function matchesQuery(text: string, query: string): boolean {
 }
 
 function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat("es-ES", {
+  return new Intl.DateTimeFormat(isSpanish() ? "es-ES" : "en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -155,6 +160,7 @@ export function mountMyView(
   let error: string | null = null;
   let data: MyResponse | null = null;
   let disposed = false;
+  let searchQuery = "";
 
   function openUrl(url: string): void {
     if (url === "") {
@@ -173,7 +179,7 @@ export function mountMyView(
     title.textContent = resource.name;
     card.append(title);
 
-    const metaParts = [TYPE_LABELS[resource.type] ?? resource.type];
+    const metaParts = [typeLabel(resource.type)];
     if (resource.tag !== null && resource.tag !== "") {
       metaParts.push(`v${resource.tag}`);
     }
@@ -184,26 +190,26 @@ export function mountMyView(
     actions.className = "lbds-card-actions lbds-my-actions";
 
     if (resource.type !== "external") {
-      const upload = button(doc, "Subir versión nueva", "ms-btn primary");
+      const upload = button(doc, tr("Upload new version"), "ms-btn primary");
       upload.addEventListener("click", () => {
         options.onUploadVersion(resource.id);
       });
       actions.append(upload);
     }
 
-    const edit = button(doc, "Editar ficha");
+    const edit = button(doc, tr("Edit entry"));
     edit.addEventListener("click", () => {
       openUrl(MY_URL);
     });
     actions.append(edit);
 
-    const catalog = button(doc, "Ver en el catálogo");
+    const catalog = button(doc, tr("View in the catalog"));
     catalog.addEventListener("click", () => {
       openUrl(resource.catalog_url);
     });
     actions.append(catalog);
 
-    const repo = button(doc, "Repositorio");
+    const repo = button(doc, tr("Repository"));
     repo.addEventListener("click", () => {
       openUrl(resource.repo_url);
     });
@@ -232,7 +238,7 @@ export function mountMyView(
     date.dateTime = submission.created_at;
     date.textContent = formatDate(submission.created_at);
 
-    const link = button(doc, "Ver la solicitud", "ms-btn ghost");
+    const link = button(doc, tr("View the request"), "ms-btn ghost");
     link.addEventListener("click", () => {
       openUrl(submission.issue_url);
     });
@@ -244,7 +250,7 @@ export function mountMyView(
       row.append(
         paragraph(
           doc,
-          `Motivo: ${submission.reason}`,
+          tr("Reason: {reason}", { reason: submission.reason }),
           "ms-submission-reason",
         ),
       );
@@ -260,12 +266,19 @@ export function mountMyView(
     }
     const notice = doc.createElement("div");
     notice.className = "ms-notice ms-my-link";
-    notice.append(paragraph(doc, LINK_NOTICE));
+    notice.append(
+      paragraph(
+        doc,
+        tr(
+          "Resources you submitted with Discord can move to your GitLab account. You will be a Maintainer of their repositories and can upload changes directly.",
+        ),
+      ),
+    );
     const open = button(
       doc,
-      `Vincular y ser Maintainer de ${count} ${
-        count === 1 ? "recurso" : "recursos"
-      }`,
+      count === 1
+        ? tr("Link 1 resource and become a Maintainer")
+        : tr("Link {count} resources and become a Maintainer", { count }),
     );
     open.addEventListener("click", () => {
       openUrl(MY_URL);
@@ -279,14 +292,16 @@ export function mountMyView(
     section.className = "ms-my-section";
 
     const heading = doc.createElement("h3");
-    heading.textContent = "Tus recursos";
+    heading.textContent = tr("Your resources");
     section.append(heading);
 
     if (resources.length === 0) {
       section.append(
         paragraph(
           doc,
-          "No tienes recursos publicados. Si mantienes un recurso en GitLab, inicia sesión con esa cuenta.",
+          tr(
+            "You have no published resources. If you maintain a resource on GitLab, sign in with that account.",
+          ),
           "ms-empty",
         ),
       );
@@ -308,14 +323,14 @@ export function mountMyView(
       input.type = "search";
       input.id = "ms-my-search";
       input.autocomplete = "off";
-      input.placeholder = "Nombre del recurso…";
+      input.placeholder = tr("Resource name…");
       input.setAttribute("aria-describedby", "ms-my-search-count");
 
       const label = doc.createElement("label");
       label.className = "ms-field";
       const caption = doc.createElement("span");
       caption.className = "ms-label";
-      caption.textContent = "Buscar en tus recursos";
+      caption.textContent = tr("Search in your resources");
       label.append(caption, input);
 
       const count = paragraph(doc, "", "ms-my-count");
@@ -325,8 +340,9 @@ export function mountMyView(
       const noMatch = paragraph(doc, "", "ms-empty");
       noMatch.hidden = true;
 
-      input.addEventListener("input", () => {
-        const query = input.value;
+      input.value = searchQuery;
+      const update = (): void => {
+        const query = searchQuery;
         const hasQuery = normalize(query) !== "";
         let visible = 0;
         for (const card of list.querySelectorAll<HTMLElement>(".ms-my-card")) {
@@ -337,16 +353,22 @@ export function mountMyView(
           }
         }
         count.textContent = hasQuery
-          ? `${visible} de ${resources.length} recursos`
-          : `${resources.length} recursos`;
+          ? tr("{visible} of {total} resources", {
+              visible,
+              total: resources.length,
+            })
+          : tr("{count} resources", { count: resources.length });
         noMatch.textContent =
           hasQuery && visible === 0
-            ? `Ningún recurso coincide con «${query}».`
+            ? tr("No resource matches «{query}».", { query })
             : "";
         noMatch.hidden = !(hasQuery && visible === 0);
+      };
+      input.addEventListener("input", () => {
+        searchQuery = input.value;
+        update();
       });
-
-      count.textContent = `${resources.length} recursos`;
+      update();
       search.append(label, count, noMatch);
       section.insertBefore(search, list);
     }
@@ -361,11 +383,11 @@ export function mountMyView(
     section.className = "ms-my-section";
 
     const heading = doc.createElement("h3");
-    heading.textContent = "Tus solicitudes";
+    heading.textContent = tr("Your requests");
     section.append(heading);
 
     if (submissions.length === 0) {
-      section.append(paragraph(doc, "No tienes solicitudes.", "ms-empty"));
+      section.append(paragraph(doc, tr("You have no requests."), "ms-empty"));
       return section;
     }
 
@@ -392,8 +414,8 @@ export function mountMyView(
     header.className = "ms-my-header";
     const heading = doc.createElement("h2");
     heading.className = "ms-my-title";
-    heading.textContent = "Mis recursos";
-    const refresh = button(doc, "Actualizar");
+    heading.textContent = tr("My resources");
+    const refresh = button(doc, tr("Refresh"));
     refresh.disabled = state === "loading";
     refresh.addEventListener("click", () => {
       void load();
@@ -402,7 +424,7 @@ export function mountMyView(
     root.append(header);
 
     if (state === "loading") {
-      root.append(paragraph(doc, LOADING, "ms-empty"));
+      root.append(paragraph(doc, tr("Loading your resources…"), "ms-empty"));
       return;
     }
 
@@ -410,7 +432,7 @@ export function mountMyView(
       const notice = doc.createElement("div");
       notice.className = "ms-notice danger";
       notice.textContent = error ?? "";
-      const retry = button(doc, "Volver a intentar");
+      const retry = button(doc, tr("Try again"));
       retry.addEventListener("click", () => {
         void load();
       });
@@ -463,6 +485,9 @@ export function mountMyView(
   void load();
 
   return {
+    relocalize(): void {
+      render();
+    },
     dispose(): void {
       disposed = true;
       host.classList.remove("lbds-store");

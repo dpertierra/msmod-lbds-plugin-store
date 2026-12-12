@@ -1,6 +1,7 @@
 import { resourceStatus } from "@la-base-de-sky/catalog-core";
 
 import { ICON } from "./icon.js";
+import { initI18n, tr } from "./i18n.js";
 import { createStoreDialog } from "./store-dialog.js";
 import type { StoreDialog } from "./store-dialog.js";
 import { createStore } from "./store.js";
@@ -11,43 +12,65 @@ import type { Disposable, ModContext } from "./vendor/mod-api.js";
 let dialog: StoreDialog | null = null;
 let menu: Disposable | null = null;
 let toolbar: Disposable | null = null;
+let i18n: Disposable | null = null;
+let localeChanged: Disposable | null = null;
 
 /** Game roots already checked since the mod loaded, so the toast shows once. */
 const announcedGameRoots = new Set<string>();
 
 export function activate(ctx: ModContext): void {
   const store = createStore(ctx);
+  i18n = initI18n(ctx);
   dialog = createStoreDialog(ctx, store);
 
-  menu = ctx.menu.registerMenuItem({
-    menu: "Tools",
-    label: "Tienda LBDS…",
-    icon: ICON,
-    handler: () => {
-      dialog?.open();
-    },
-  });
-
-  toolbar =
-    ctx.ui.registerToolbarButton?.({
-      id: "lbds-store-toolbar",
+  function registerMenu(): void {
+    menu?.dispose();
+    menu = ctx.menu.registerMenuItem({
+      menu: "Tools",
+      label: tr("LBDS Store…"),
       icon: ICON,
-      tooltip: "Tienda LBDS",
       handler: () => {
         dialog?.open();
       },
-    }) ?? null;
+    });
+  }
+
+  function registerToolbar(): void {
+    toolbar?.dispose();
+    toolbar =
+      ctx.ui.registerToolbarButton?.({
+        id: "lbds-store-toolbar",
+        icon: ICON,
+        tooltip: tr("LBDS Store"),
+        handler: () => {
+          dialog?.open();
+        },
+      }) ?? null;
+  }
+
+  registerMenu();
+  registerToolbar();
+
+  localeChanged = ctx.i18n.onChanged(() => {
+    registerMenu();
+    registerToolbar();
+    dialog?.relocalize();
+  });
 
   void announceUpdates(ctx, store);
 }
 
 export function deactivate(): void {
+  localeChanged?.dispose();
+  localeChanged = null;
   menu?.dispose();
   menu = null;
   toolbar?.dispose();
   toolbar = null;
   dialog?.dispose();
   dialog = null;
+  i18n?.dispose();
+  i18n = null;
   if (typeof document !== "undefined") {
     removeStyles(document);
   }
@@ -77,11 +100,13 @@ async function announceUpdates(ctx: ModContext, store: Store): Promise<void> {
       ctx.ui.showToast({
         message:
           updates === 1
-            ? "Hay 1 actualización en la Tienda LBDS"
-            : `Hay ${updates} actualizaciones en la Tienda LBDS`,
+            ? tr("There is 1 update in the LBDS Store")
+            : tr("There are {count} updates in the LBDS Store", {
+                count: updates,
+              }),
         level: "info",
         action: {
-          label: "Ver",
+          label: tr("View"),
           onClick: () => {
             dialog?.open("store");
           },
