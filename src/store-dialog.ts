@@ -15,7 +15,7 @@ export interface StoreDialog {
 
 interface ActiveView {
   dispose(): void;
-  requestClose(): boolean;
+  requestClose(proceed: () => void): boolean;
 }
 
 const TABS: readonly StoreTab[] = ["store", "submit", "mine"];
@@ -65,22 +65,8 @@ export function createStoreDialog(
     }
   }
 
-  function selectTab(requested: StoreTab): boolean {
-    const tab: StoreTab =
-      requested === "mine" && sessions.current() === null
-        ? "submit"
-        : requested;
-
-    if (tab === active && activeView !== null) {
-      updateTabs();
-      return true;
-    }
-
-    const current = activeView;
-    if (current !== null && !current.requestClose()) {
-      return false;
-    }
-    current?.dispose();
+  function switchTo(tab: StoreTab): void {
+    activeView?.dispose();
     activeView = null;
     panelHost?.remove();
     panelHost = null;
@@ -89,7 +75,7 @@ export function createStoreDialog(
     updateTabs();
 
     if (root === null) {
-      return true;
+      return;
     }
 
     const doc = root.ownerDocument;
@@ -110,16 +96,7 @@ export function createStoreDialog(
       };
       initialVersionFor = null;
       sessionExpired = false;
-      activeView = mountSubmitView(
-        ctx,
-        store,
-        sessions,
-        panel,
-        () => {
-          closeHandle?.close();
-        },
-        options,
-      );
+      activeView = mountSubmitView(ctx, store, sessions, panel, options);
     } else {
       activeView = mountMyView(ctx, sessions, panel, {
         onUploadVersion(resourceId: string): void {
@@ -128,6 +105,31 @@ export function createStoreDialog(
         },
       });
     }
+  }
+
+  function selectTab(requested: StoreTab): boolean {
+    const tab: StoreTab =
+      requested === "mine" && sessions.current() === null
+        ? "submit"
+        : requested;
+
+    if (tab === active && activeView !== null) {
+      updateTabs();
+      return true;
+    }
+
+    const current = activeView;
+    const proceed = (): void => {
+      if (current === null || activeView !== current) {
+        return;
+      }
+      switchTo(tab);
+      tabs?.[tab]?.focus();
+    };
+    if (current !== null && !current.requestClose(proceed)) {
+      return false;
+    }
+    switchTo(tab);
     return true;
   }
 
@@ -245,7 +247,15 @@ export function createStoreDialog(
       },
       onCloseRequest(): void {
         const view = activeView;
-        if (view === null || view.requestClose()) {
+        if (view === null) {
+          closeHandle?.close();
+          return;
+        }
+        if (
+          view.requestClose(() => {
+            closeHandle?.close();
+          })
+        ) {
           closeHandle?.close();
         }
       },

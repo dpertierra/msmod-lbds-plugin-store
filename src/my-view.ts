@@ -62,7 +62,7 @@ export interface MyViewOptions {
 
 export interface MyView {
   dispose(): void;
-  requestClose(): boolean;
+  requestClose(proceed: () => void): boolean;
 }
 
 type ViewState = "loading" | "error" | "ready";
@@ -468,7 +468,7 @@ export function mountMyView(
       host.classList.remove("lbds-store");
       host.replaceChildren();
     },
-    requestClose(): boolean {
+    requestClose(_proceed: () => void): boolean {
       return true;
     },
   };

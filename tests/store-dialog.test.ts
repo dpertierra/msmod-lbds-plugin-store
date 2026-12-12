@@ -291,6 +291,17 @@ describe("createStoreDialog", () => {
     expect(fake.closeCalls()).toBe(1);
   });
 
+  it("closes when the active view can leave right away", () => {
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, fakeStore());
+
+    dialog.open();
+    fake.requests[0]?.onCloseRequest?.();
+
+    expect(fake.closeCalls()).toBe(1);
+    dialog.dispose();
+  });
+
   it("moves between tabs with the arrow keys", () => {
     const fake = createFakeContext();
     const dialog = createStoreDialog(fake.ctx, fakeStore());
@@ -385,5 +396,90 @@ describe("createStoreDialog", () => {
     expect(mineTab?.getAttribute("aria-selected")).toBe("true");
 
     dialog.dispose();
+  });
+
+  it("switches to the requested tab only when the view proceeds", async () => {
+    vi.resetModules();
+    let pending: (() => void) | null = null;
+    const dispose = vi.fn();
+    vi.doMock("../src/submit-view.js", () => ({
+      mountSubmitView: () => ({
+        dispose,
+        requestClose: (proceed: () => void): boolean => {
+          pending = proceed;
+          return false;
+        },
+      }),
+    }));
+
+    try {
+      const { createStoreDialog: createDialog } = await import(
+        "../src/store-dialog.js"
+      );
+      const fake = createFakeContext();
+      const dialog = createDialog(fake.ctx, fakeStore());
+
+      dialog.open();
+      const body = fake.body() as HTMLElement;
+      const [storeTab, submitTab] = tabs(body);
+
+      submitTab?.click();
+      expect(submitTab?.getAttribute("aria-selected")).toBe("true");
+
+      storeTab?.click();
+      expect(submitTab?.getAttribute("aria-selected")).toBe("true");
+      expect(storeTab?.getAttribute("aria-selected")).toBe("false");
+      expect(fake.closeCalls()).toBe(0);
+
+      expect(pending).not.toBeNull();
+      const proceed = pending as unknown as () => void;
+      proceed();
+      expect(storeTab?.getAttribute("aria-selected")).toBe("true");
+      expect(submitTab?.getAttribute("aria-selected")).toBe("false");
+      expect(dispose).toHaveBeenCalledTimes(1);
+      expect(fake.closeCalls()).toBe(0);
+      expect(document.activeElement).toBe(storeTab);
+
+      dialog.dispose();
+    } finally {
+      vi.doUnmock("../src/submit-view.js");
+      vi.resetModules();
+    }
+  });
+
+  it("closes through onCloseRequest only when the view proceeds", async () => {
+    vi.resetModules();
+    let pending: (() => void) | null = null;
+    vi.doMock("../src/submit-view.js", () => ({
+      mountSubmitView: () => ({
+        dispose: vi.fn(),
+        requestClose: (proceed: () => void): boolean => {
+          pending = proceed;
+          return false;
+        },
+      }),
+    }));
+
+    try {
+      const { createStoreDialog: createDialog } = await import(
+        "../src/store-dialog.js"
+      );
+      const fake = createFakeContext();
+      const dialog = createDialog(fake.ctx, fakeStore());
+
+      dialog.open("submit");
+      fake.requests[0]?.onCloseRequest?.();
+      expect(fake.closeCalls()).toBe(0);
+
+      expect(pending).not.toBeNull();
+      const proceed = pending as unknown as () => void;
+      proceed();
+      expect(fake.closeCalls()).toBe(1);
+
+      dialog.dispose();
+    } finally {
+      vi.doUnmock("../src/submit-view.js");
+      vi.resetModules();
+    }
   });
 });
