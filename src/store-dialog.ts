@@ -251,9 +251,13 @@ export function createStoreDialog(
           closeHandle?.close();
           return;
         }
-        view.requestClose(() => {
+        if (
+          view.requestClose(() => {
+            closeHandle?.close();
+          })
+        ) {
           closeHandle?.close();
-        });
+        }
       },
     });
   }

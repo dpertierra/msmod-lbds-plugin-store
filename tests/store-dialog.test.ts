@@ -291,6 +291,17 @@ describe("createStoreDialog", () => {
     expect(fake.closeCalls()).toBe(1);
   });
 
+  it("closes when the active view can leave right away", () => {
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, fakeStore());
+
+    dialog.open();
+    fake.requests[0]?.onCloseRequest?.();
+
+    expect(fake.closeCalls()).toBe(1);
+    dialog.dispose();
+  });
+
   it("moves between tabs with the arrow keys", () => {
     const fake = createFakeContext();
     const dialog = createStoreDialog(fake.ctx, fakeStore());
