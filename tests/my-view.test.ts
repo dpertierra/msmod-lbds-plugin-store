@@ -174,6 +174,11 @@ describe("mountMyView", () => {
     const external = cardFor(panel, "Herramienta");
     expect(plugin).not.toBeNull();
     expect(external).not.toBeNull();
+    expect(
+      (plugin as HTMLElement)
+        .querySelector(".lbds-card-actions")
+        ?.classList.contains("lbds-my-actions"),
+    ).toBe(true);
 
     const upload = buttonByText(plugin as HTMLElement, "Subir versión nueva");
     expect(upload).toBeDefined();

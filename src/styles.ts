@@ -214,6 +214,25 @@ export const CSS = `
   margin-top: auto;
 }
 
+.lbds-my-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lbds-my-actions > .ms-btn {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lbds-my-actions > .ms-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .lbds-sheet {
   position: absolute;
   inset: 0;
