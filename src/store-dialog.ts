@@ -1,9 +1,12 @@
+import { mountMyView } from "./my-view.js";
+import { createSessionStore } from "./session-store.js";
+import type { SessionStore } from "./session-store.js";
 import { mountStoreView } from "./store-view.js";
 import { mountSubmitView } from "./submit-view.js";
 import type { Store } from "./store.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
-export type StoreTab = "store" | "submit";
+export type StoreTab = "store" | "submit" | "mine";
 
 export interface StoreDialog {
   open(tab?: StoreTab): void;
@@ -15,37 +18,59 @@ interface ActiveView {
   requestClose(): boolean;
 }
 
-const TABS: readonly StoreTab[] = ["store", "submit"];
+const TABS: readonly StoreTab[] = ["store", "submit", "mine"];
 
 const TAB_TITLES: Record<StoreTab, string> = {
   store: "Tienda",
   submit: "Enviar",
+  mine: "Mis recursos",
 };
 
 export function createStoreDialog(
   ctx: ModContext,
   store: Store,
+  sessions: SessionStore = createSessionStore(ctx),
 ): StoreDialog {
+  void sessions.load();
+
   let active: StoreTab = "store";
   let mounted = false;
   let closeHandle: { close(): void } | null = null;
   let root: HTMLElement | null = null;
   let panelHost: HTMLElement | null = null;
   let activeView: ActiveView | null = null;
-  let tabs: Record<StoreTab, HTMLButtonElement> | null = null;
+  let tablist: HTMLElement | null = null;
+  let tabs: Partial<Record<StoreTab, HTMLButtonElement>> | null = null;
+  let initialVersionFor: string | null = null;
+  let sessionExpired = false;
+
+  function visibleTabs(): StoreTab[] {
+    return sessions.current() === null
+      ? ["store", "submit"]
+      : ["store", "submit", "mine"];
+  }
 
   function updateTabs(): void {
     if (tabs === null) {
       return;
     }
-    for (const tab of TABS) {
+    for (const tab of visibleTabs()) {
+      const button = tabs[tab];
+      if (button === undefined) {
+        continue;
+      }
       const selected = tab === active;
-      tabs[tab].setAttribute("aria-selected", String(selected));
-      tabs[tab].tabIndex = selected ? 0 : -1;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
     }
   }
 
-  function selectTab(tab: StoreTab): boolean {
+  function selectTab(requested: StoreTab): boolean {
+    const tab: StoreTab =
+      requested === "mine" && sessions.current() === null
+        ? "submit"
+        : requested;
+
     if (tab === active && activeView !== null) {
       updateTabs();
       return true;
@@ -76,22 +101,49 @@ export function createStoreDialog(
     root.append(panel);
     panelHost = panel;
 
-    activeView =
-      tab === "store"
-        ? mountStoreView(ctx, store, panel)
-        : mountSubmitView(ctx, store, panel, () => {
-            closeHandle?.close();
-          });
+    if (tab === "store") {
+      activeView = mountStoreView(ctx, store, panel);
+    } else if (tab === "submit") {
+      const options = {
+        initialVersionFor: initialVersionFor ?? undefined,
+        sessionExpired,
+      };
+      initialVersionFor = null;
+      sessionExpired = false;
+      activeView = mountSubmitView(
+        ctx,
+        store,
+        sessions,
+        panel,
+        () => {
+          closeHandle?.close();
+        },
+        options,
+      );
+    } else {
+      activeView = mountMyView(ctx, sessions, panel, {
+        onUploadVersion(resourceId: string): void {
+          initialVersionFor = resourceId;
+          selectTab("submit");
+        },
+      });
+    }
     return true;
   }
 
-  function buildTabs(doc: Document): HTMLElement {
-    const tablist = doc.createElement("div");
-    tablist.className = "lbds-tabs";
-    tablist.setAttribute("role", "tablist");
+  function renderTabs(): void {
+    if (tablist === null) {
+      return;
+    }
+    const doc = tablist.ownerDocument;
+    const visible = visibleTabs();
+    const buttons: Partial<Record<StoreTab, HTMLButtonElement>> = {};
+    tablist.replaceChildren();
 
-    const buttons = {} as Record<StoreTab, HTMLButtonElement>;
     for (const tab of TABS) {
+      if (!visible.includes(tab)) {
+        continue;
+      }
       const button = doc.createElement("button");
       button.type = "button";
       button.className = "lbds-tab";
@@ -107,9 +159,18 @@ export function createStoreDialog(
           return;
         }
         event.preventDefault();
-        const next: StoreTab = tab === "store" ? "submit" : "store";
+        const order = visibleTabs();
+        const index = order.indexOf(tab);
+        if (index < 0) {
+          return;
+        }
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        const next = order[(index + step + order.length) % order.length];
+        if (next === undefined) {
+          return;
+        }
         if (selectTab(next)) {
-          buttons[next].focus();
+          tabs?.[next]?.focus();
         }
       });
       buttons[tab] = button;
@@ -117,8 +178,27 @@ export function createStoreDialog(
     }
 
     tabs = buttons;
-    return tablist;
+    updateTabs();
   }
+
+  function buildTabs(doc: Document): HTMLElement {
+    const bar = doc.createElement("div");
+    bar.className = "lbds-tabs";
+    bar.setAttribute("role", "tablist");
+    tablist = bar;
+    renderTabs();
+    return bar;
+  }
+
+  const unsubscribeSessions = sessions.subscribe(() => {
+    const lost = sessions.current() === null;
+    const wasMine = active === "mine";
+    renderTabs();
+    if (lost && wasMine && mounted) {
+      sessionExpired = true;
+      selectTab("submit");
+    }
+  });
 
   function teardown(): void {
     activeView?.dispose();
@@ -127,12 +207,18 @@ export function createStoreDialog(
     panelHost = null;
     root?.remove();
     root = null;
+    tablist = null;
     tabs = null;
     mounted = false;
     closeHandle = null;
   }
 
-  function open(tab: StoreTab = "store"): void {
+  function open(requested: StoreTab = "store"): void {
+    const tab: StoreTab =
+      requested === "mine" && sessions.current() === null
+        ? "submit"
+        : requested;
+
     if (mounted) {
       if (tab !== active) {
         selectTab(tab);
@@ -167,6 +253,7 @@ export function createStoreDialog(
   }
 
   function dispose(): void {
+    unsubscribeSessions();
     if (!mounted) {
       return;
     }
