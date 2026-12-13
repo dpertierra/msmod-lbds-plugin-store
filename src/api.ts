@@ -18,6 +18,10 @@ export interface ApiRequestOptions {
   method?: string;
   token?: string | null;
   ticket?: string | null;
+  /** Management code for anonymous submissions. Send it instead of a bearer
+   *  token (the Worker rejects the request when the code is invalid, even
+   *  alongside a valid session). */
+  managementCode?: string | null;
   json?: unknown;
   form?: FormData;
 }
@@ -52,6 +56,13 @@ export async function apiRequest<T>(
     options.token !== ""
   ) {
     headers["Authorization"] = `Bearer ${options.token}`;
+  }
+  if (
+    options.managementCode !== undefined &&
+    options.managementCode !== null &&
+    options.managementCode.trim() !== ""
+  ) {
+    headers["X-Management-Code"] = options.managementCode.trim();
   }
 
   let body: string | FormData | undefined;

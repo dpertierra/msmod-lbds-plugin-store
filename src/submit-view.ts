@@ -1,15 +1,14 @@
 import {
-  buildFicha,
   buildZip,
   checkZip,
   compareVersions,
-  formPayload,
   listPluginFolders,
   MAX_ZIP_BYTES,
+  parseCredits,
+  parseTags,
   validateFicha,
 } from "@la-base-de-sky/catalog-core";
 import type {
-  FichaInput,
   FichaType,
   PluginFolder,
 } from "@la-base-de-sky/catalog-core";
@@ -24,9 +23,19 @@ import type {
 } from "./account.js";
 import { apiRequest } from "./api.js";
 import { tr } from "./i18n.js";
+import { createManagementCodeStore, managementAuth } from "./management-code.js";
+import type { ManagementCodeStore } from "./management-code.js";
 import { toProjectPath } from "./project-paths.js";
 import type { SessionStore } from "./session-store.js";
 import type { Store } from "./store.js";
+import { withPreservedScroll } from "./dialog.js";
+import {
+  fieldLabel,
+  screenshotExtension,
+  submissionPayload,
+  typeOptionLabel,
+} from "./ficha-payload.js";
+import type { SubmissionInput, SubmissionType } from "./ficha-payload.js";
 import { ensureStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
@@ -39,34 +48,6 @@ const SCREENSHOT_TYPES = new Set([
   "image/webp",
 ]);
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
-function fieldLabel(field: string): string {
-  switch (field) {
-    case "type":
-      return tr("Type");
-    case "name":
-      return tr("Name");
-    case "description":
-      return tr("Description");
-    case "tags":
-      return tr("Tags");
-    case "credits":
-      return tr("Credits");
-    case "license":
-      return tr("License");
-    case "website":
-      return tr("Website");
-    case "version":
-      return tr("Version");
-    case "zip":
-      return tr("ZIP");
-    case "screenshots":
-      return tr("Screenshots");
-    case "catalog":
-      return tr("Entry");
-    default:
-      return field;
-  }
-}
 
 type Mode = "new" | "version";
 type ZipSource = "project" | "file";
@@ -113,6 +94,8 @@ export interface SubmitViewOptions {
   initialVersionFor?: string;
   /** Tells the view the session expired before it was mounted. */
   sessionExpired?: boolean;
+  /** Store for the anonymous-submission management code. */
+  managementCodes?: ManagementCodeStore;
 }
 
 function paragraph(
@@ -273,6 +256,9 @@ export function mountSubmitView(
 ): SubmitView {
   const doc = host.ownerDocument;
   ensureStyles(doc);
+  const codes =
+    options.managementCodes ?? createManagementCodeStore(ctx);
+  void codes.load();
 
   let ticket: string | null = null;
   let authExpired = options.sessionExpired === true;
@@ -284,7 +270,7 @@ export function mountSubmitView(
 
   let mode: Mode = "new";
   let source: ZipSource | null = null;
-  let type: FichaType = "plugin";
+  let type: SubmissionType = "plugin";
   let version = "1.0";
   let resourceId = "";
   let pluginFolderDir = "";
@@ -299,6 +285,8 @@ export function mountSubmitView(
     credits: "",
     license: "",
     website: "",
+    url: "",
+    instructions: "",
   };
 
   let includes: string[] = [];
@@ -348,6 +336,8 @@ export function mountSubmitView(
     fields.credits = "";
     fields.license = "";
     fields.website = "";
+    fields.url = "";
+    fields.instructions = "";
     type = "plugin";
     version = "1.0";
     resourceId = "";
@@ -458,15 +448,18 @@ export function mountSubmitView(
 
   async function loadMyResources(initialId: string | null = null): Promise<void> {
     const token = sessions.current()?.token ?? null;
-    if (token === null) {
+    const code = token === null ? codes.current() : null;
+    if (token === null && code === null) {
       return;
     }
     myResources = null;
     myError = null;
     render();
 
-    const result = await apiRequest<MyResponse>("/my", { token });
-    if (disposed || sessions.current()?.token !== token) {
+    const result = await apiRequest<MyResponse>("/my", {
+      ...managementAuth(token, code),
+    });
+    if (disposed || (token !== null && sessions.current()?.token !== token)) {
       return;
     }
     if (!result.ok) {
@@ -497,7 +490,10 @@ export function mountSubmitView(
   }
 
   function startInitialVersion(): void {
-    if (pendingVersionFor === null || sessions.current() === null) {
+    if (
+      pendingVersionFor === null ||
+      (sessions.current() === null && codes.current() === null)
+    ) {
       return;
     }
     const target = pendingVersionFor;
@@ -520,7 +516,7 @@ export function mountSubmitView(
     );
   }
 
-  function readFields(): FichaInput {
+  function readFields(): SubmissionInput {
     const read = (field: keyof typeof fields): string => {
       const element = renderedRoot?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         `[data-field="${field}"]`,
@@ -537,7 +533,11 @@ export function mountSubmitView(
     if (selectedType !== undefined && selectedType !== null) {
       const value = selectedType.value;
       type =
-        value === "graphics" || value === "audio" ? value : "plugin";
+        value === "graphics" ||
+        value === "audio" ||
+        value === "external"
+          ? value
+          : "plugin";
     }
 
     const versionInput = renderedRoot?.querySelector<HTMLInputElement>(
@@ -555,6 +555,8 @@ export function mountSubmitView(
       credits: read("credits"),
       license: read("license"),
       website: read("website"),
+      url: read("url"),
+      instructions: read("instructions"),
     };
   }
 
@@ -571,12 +573,20 @@ export function mountSubmitView(
     control.addEventListener("input", () => {
       fields[field] = control.value;
       dirty = true;
-      if (field === "description") {
+      refreshPreview();
+      const counterId =
+        field === "description"
+          ? "ms-description-counter"
+          : field === "instructions"
+            ? "ms-instructions-counter"
+            : null;
+      if (counterId !== null) {
         const counter = renderedRoot?.querySelector<HTMLElement>(
-          "#ms-description-counter",
+          `#${counterId}`,
         );
         if (counter !== null && counter !== undefined) {
-          counter.textContent = `${control.value.length}/280`;
+          const limit = field === "description" ? 280 : 12000;
+          counter.textContent = `${control.value.length}/${limit}`;
         }
       }
     });
@@ -635,6 +645,50 @@ export function mountSubmitView(
     return group;
   }
 
+  function syncIncludesHint(): void {
+    const hint = renderedRoot?.querySelector<HTMLElement>("#ms-includes-empty");
+    if (hint !== undefined && hint !== null) {
+      hint.hidden = includes.length > 0;
+    }
+  }
+
+  function createPathRow(doc: Document, path: string): HTMLLIElement {
+    const item = doc.createElement("li");
+    item.className = "ms-path";
+    const name = doc.createElement("span");
+    name.textContent = path;
+    const remove = button(doc, tr("Remove"), "ms-btn ghost");
+    remove.setAttribute("aria-label", tr("Remove {path}", { path }));
+    remove.addEventListener("click", () => {
+      includes = includes.filter((entry) => entry !== path);
+      if (path === pluginFolderDir) {
+        pluginFolderDir = "";
+        const picker =
+          renderedRoot?.querySelector<HTMLSelectElement>("#ms-plugin-folder");
+        if (picker !== undefined && picker !== null) {
+          picker.value = "";
+        }
+      }
+      dirty = true;
+      item.remove();
+      syncIncludesHint();
+      renderedRoot
+        ?.querySelector<HTMLElement>("#ms-plugin-folder")
+        ?.focus({ preventScroll: true });
+    });
+    item.append(name, remove);
+    return item;
+  }
+
+  function appendPathRow(path: string): void {
+    const list = renderedRoot?.querySelector<HTMLElement>("#ms-includes-list");
+    if (list === undefined || list === null) {
+      return;
+    }
+    list.append(createPathRow(list.ownerDocument, path));
+    syncIncludesHint();
+  }
+
   function renderProjectZip(
     doc: Document,
     container: HTMLElement,
@@ -662,8 +716,10 @@ export function mountSubmitView(
       picker.addEventListener("change", () => {
         pluginFolderDir = picker.value;
         dirty = true;
+        let added = false;
         if (pluginFolderDir !== "" && !includes.includes(pluginFolderDir)) {
           includes.push(pluginFolderDir);
+          added = true;
         }
         const folder = pluginFolders?.find(
           (entry) => entry.dir === pluginFolderDir,
@@ -671,12 +727,24 @@ export function mountSubmitView(
         if (folder !== undefined && mode === "new") {
           if (fields.name.trim() === "") {
             fields.name = folder.name;
+            const nameInput =
+              renderedRoot?.querySelector<HTMLInputElement>("#ms-name");
+            if (nameInput !== undefined && nameInput !== null) {
+              nameInput.value = fields.name;
+            }
           }
           if (fields.credits.trim() === "") {
             fields.credits = folder.credits.join("\n");
+            const creditsInput =
+              renderedRoot?.querySelector<HTMLTextAreaElement>("#ms-credits");
+            if (creditsInput !== undefined && creditsInput !== null) {
+              creditsInput.value = fields.credits;
+            }
           }
         }
-        render();
+        if (added) {
+          appendPathRow(pluginFolderDir);
+        }
       });
       container.append(setting(doc, tr("Plugin folder"), picker));
     }
@@ -684,6 +752,7 @@ export function mountSubmitView(
     const picker = ctx.ui.showFilePicker;
     if (picker !== undefined) {
       const addFiles = button(doc, tr("Add files…"));
+      addFiles.id = "ms-add-files";
       addFiles.addEventListener("click", () => {
         void (async () => {
           const chosen = await picker({ multiple: true });
@@ -706,39 +775,22 @@ export function mountSubmitView(
       container.append(actionRow(doc, addFiles, addFolder));
     }
 
-    if (includes.length > 0) {
-      const list = doc.createElement("ul");
-      list.className = "ms-paths";
-      for (const path of includes) {
-        const item = doc.createElement("li");
-        item.className = "ms-path";
-        const name = doc.createElement("span");
-        name.textContent = path;
-        const remove = button(doc, tr("Remove"), "ms-btn ghost");
-        remove.setAttribute(
-          "aria-label",
-          tr("Remove {path}", { path }),
-        );
-        remove.addEventListener("click", () => {
-          includes = includes.filter((entry) => entry !== path);
-          if (path === pluginFolderDir) {
-            pluginFolderDir = "";
-          }
-          dirty = true;
-          render();
-        });
-        item.append(name, remove);
-        list.append(item);
-      }
-      container.append(list);
-    } else if (resource === null || mode === "new") {
-      container.append(
-        paragraph(
-          doc,
-          tr("Add at least one folder or file."),
-          "ms-help",
-        ),
+    const list = doc.createElement("ul");
+    list.className = "ms-paths";
+    list.id = "ms-includes-list";
+    for (const path of includes) {
+      list.append(createPathRow(doc, path));
+    }
+    container.append(list);
+    if (resource === null || mode === "new") {
+      const hint = paragraph(
+        doc,
+        tr("Add at least one folder or file."),
+        "ms-help",
       );
+      hint.id = "ms-includes-empty";
+      hint.hidden = includes.length > 0;
+      container.append(hint);
     }
   }
 
@@ -759,13 +811,21 @@ export function mountSubmitView(
       }
       if (!includes.includes(relative)) {
         includes.push(relative);
+        appendPathRow(relative);
       }
     }
     if (rejected.length > 0) {
       zipNotice = rejected.join("\n");
     }
+    const notice = renderedRoot?.querySelector<HTMLElement>("#ms-zip-notice");
+    if (notice !== undefined && notice !== null) {
+      notice.textContent = zipNotice ?? "";
+      notice.hidden = zipNotice === null || zipNotice === "";
+    }
     dirty = true;
-    render();
+    renderedRoot
+      ?.querySelector<HTMLElement>("#ms-add-files")
+      ?.focus({ preventScroll: true });
   }
 
   function renderZipArea(
@@ -806,9 +866,10 @@ export function mountSubmitView(
     error.dataset["errorFor"] = "zip";
     container.append(error);
 
-    if (zipNotice !== null && zipNotice !== "") {
-      container.append(paragraph(doc, zipNotice, "ms-error"));
-    }
+    const notice = paragraph(doc, zipNotice ?? "", "ms-error");
+    notice.id = "ms-zip-notice";
+    notice.hidden = zipNotice === null || zipNotice === "";
+    container.append(notice);
 
     if (zipErrors.length > 0) {
       const list = doc.createElement("ul");
@@ -844,6 +905,7 @@ export function mountSubmitView(
     const change = (): void => {
       version = control.value;
       dirty = true;
+      refreshPreview();
     };
     control.addEventListener("input", change);
     container.append(
@@ -851,8 +913,65 @@ export function mountSubmitView(
     );
   }
 
-  function addScreenshots(files: File[]): void {
+  function createScreenshotRow(
+    doc: Document,
+    item: ScreenshotItem,
+  ): HTMLLIElement {
+    const entry = doc.createElement("li");
+    entry.className = "ms-capture";
+    const name = doc.createElement("span");
+    name.textContent = item.file.name;
+    const remove = button(doc, tr("Remove"), "ms-btn ghost");
+    remove.setAttribute(
+      "aria-label",
+      tr("Remove screenshot {number}", {
+        number: screenshots.indexOf(item) + 1,
+      }),
+    );
+    remove.addEventListener("click", () => {
+      const index = screenshots.indexOf(item);
+      if (index >= 0) {
+        screenshots.splice(index, 1);
+      }
+      URL.revokeObjectURL(item.url);
+      dirty = true;
+      entry.remove();
+      refreshInsertRow();
+      refreshPreview();
+      renderedRoot
+        ?.querySelector<HTMLElement>("#ms-screenshots")
+        ?.focus({ preventScroll: true });
+    });
+    entry.append(name, remove);
+    return entry;
+  }
+
+  function paintScreenshotsError(messages: string[]): void {
+    if (messages.length > 0) {
+      fieldErrors["screenshots"] = messages.join("\n");
+    } else {
+      delete fieldErrors["screenshots"];
+    }
+    const error = renderedRoot?.querySelector<HTMLElement>(
+      '[data-error-for="screenshots"]',
+    );
+    if (error !== undefined && error !== null) {
+      error.textContent = messages.join("\n");
+      error.hidden = messages.length === 0;
+    }
+    const control = renderedRoot?.querySelector<HTMLElement>("#ms-screenshots");
+    if (control !== undefined && control !== null) {
+      if (messages.length > 0) {
+        control.setAttribute("aria-invalid", "true");
+      } else {
+        control.removeAttribute("aria-invalid");
+      }
+    }
+  }
+
+  function addScreenshotFiles(files: File[]): ScreenshotItem[] {
     const messages: string[] = [];
+    const accepted: ScreenshotItem[] = [];
     for (const file of files) {
       const rejection = screenshotRejection(file);
       if (rejection !== null) {
@@ -867,16 +986,106 @@ export function mountSubmitView(
         );
         continue;
       }
-      screenshots.push({
-        file,
-        url: URL.createObjectURL(file),
-      });
-    }
-    if (messages.length > 0) {
-      fieldErrors["screenshots"] = messages.join("\n");
+      const item = { file, url: URL.createObjectURL(file) };
+      screenshots.push(item);
+      accepted.push(item);
     }
     dirty = true;
-    render();
+    paintScreenshotsError(messages);
+    if (accepted.length > 0) {
+      const list = renderedRoot?.querySelector<HTMLElement>(
+        "#ms-screenshots-list",
+      );
+      if (list !== undefined && list !== null) {
+        for (const item of accepted) {
+          list.append(createScreenshotRow(list.ownerDocument, item));
+        }
+      }
+      refreshInsertRow();
+      refreshPreview();
+    }
+    return accepted;
+  }
+
+  function addScreenshots(files: File[]): void {
+    addScreenshotFiles(files);
+  }
+
+  function screenshotMarkdown(index: number, file: File): string {
+    return `![${tr("Screenshot")} ${index + 1}](docs/capturas/${index + 1}.${screenshotExtension(file)})`;
+  }
+
+  function insertIntoInstructions(
+    area: HTMLTextAreaElement,
+    markdown: string,
+  ): void {
+    const start = area.selectionStart ?? area.value.length;
+    const end = area.selectionEnd ?? start;
+    const next =
+      area.value.slice(0, start) + markdown + area.value.slice(end);
+    fields.instructions = next;
+    area.value = next;
+    dirty = true;
+    const caret = Math.min(start + markdown.length, next.length);
+    area.focus({ preventScroll: true });
+    area.selectionStart = caret;
+    area.selectionEnd = caret;
+    const counter = renderedRoot?.querySelector<HTMLElement>(
+      "#ms-instructions-counter",
+    );
+    if (counter !== undefined && counter !== null) {
+      counter.textContent = `${next.length}/12000`;
+    }
+    refreshPreview();
+  }
+
+  function addInstructionImages(files: File[]): void {
+    const area = renderedRoot?.querySelector<HTMLTextAreaElement>(
+      '[data-field="instructions"]',
+    );
+    const before = screenshots.length;
+    const accepted = addScreenshotFiles(files);
+    if (accepted.length === 0 || area === undefined || area === null) {
+      return;
+    }
+    const markdown = accepted
+      .map((item, offset) => screenshotMarkdown(before + offset, item.file))
+      .join("\n");
+    insertIntoInstructions(area, markdown);
+  }
+
+  function clipboardImageFiles(data: DataTransfer | null): File[] {
+    if (data === null) {
+      return [];
+    }
+    const startIndex = screenshots.length + 1;
+    const files: File[] = [];
+    for (const item of Array.from(data.items)) {
+      if (item.kind !== "file" || !item.type.startsWith("image/")) {
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file === null) {
+        continue;
+      }
+      const ext =
+        { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[
+          item.type
+        ] ?? "png";
+      files.push(
+        new File([file], `pasted-${startIndex + files.length}.${ext}`, {
+          type: file.type,
+        }),
+      );
+    }
+    if (files.length === 0) {
+      for (const file of Array.from(data.files)) {
+        if (file.type.startsWith("image/")) {
+          files.push(file);
+        }
+      }
+    }
+    return files;
   }
 
   function renderScreenshots(doc: Document, container: HTMLElement): void {
@@ -892,35 +1101,68 @@ export function mountSubmitView(
     });
     const help = {
       id: "ms-screenshots-help",
-      text: tr("Up to 8 images. The first one will be the cover."),
+      text: tr(
+        "Up to 8 images. The first one will be the cover. At least one is required.",
+      ),
     };
     container.append(
       setting(doc, tr("Screenshots"), control, help, "screenshots"),
     );
 
-    if (screenshots.length > 0) {
-      const list = doc.createElement("ul");
-      list.className = "ms-screenshots";
-      screenshots.forEach((item, index) => {
-        const entry = doc.createElement("li");
-        entry.className = "ms-capture";
-        const name = doc.createElement("span");
-        name.textContent = item.file.name;
-        const remove = button(doc, tr("Remove"), "ms-btn ghost");
-        remove.setAttribute(
-          "aria-label",
-          tr("Remove screenshot {number}", { number: index + 1 }),
+    const list = doc.createElement("ul");
+    list.className = "ms-screenshots";
+    list.id = "ms-screenshots-list";
+    for (const item of screenshots) {
+      list.append(createScreenshotRow(doc, item));
+    }
+    container.append(list);
+  }
+
+  function buildInsertRow(doc: Document, row: HTMLElement): void {
+    row.replaceChildren();
+    const insertImage = button(doc, tr("Insert image"), "ms-btn");
+    const insertFile = doc.createElement("input");
+    insertFile.type = "file";
+    insertFile.accept = "image/png,image/jpeg,image/gif,image/webp";
+    insertFile.multiple = true;
+    insertFile.hidden = true;
+    insertImage.addEventListener("click", () => {
+      insertFile.click();
+    });
+    insertFile.addEventListener("change", () => {
+      addInstructionImages(Array.from(insertFile.files ?? []));
+      insertFile.value = "";
+    });
+    row.append(insertImage, insertFile);
+    if (screenshots.length === 0) {
+      row.append(
+        paragraph(doc, tr("Paste, drag or choose an image"), "ms-help"),
+      );
+    }
+    screenshots.forEach((item, index) => {
+      const insertShot = button(
+        doc,
+        tr("Insert screenshot {number}", { number: index + 1 }),
+        "ms-btn",
+      );
+      insertShot.addEventListener("click", () => {
+        const area = renderedRoot?.querySelector<HTMLTextAreaElement>(
+          '[data-field="instructions"]',
         );
-        remove.addEventListener("click", () => {
-          URL.revokeObjectURL(item.url);
-          screenshots.splice(index, 1);
-          dirty = true;
-          render();
-        });
-        entry.append(name, remove);
-        list.append(entry);
+        if (area !== undefined && area !== null) {
+          insertIntoInstructions(area, screenshotMarkdown(index, item.file));
+        }
       });
-      container.append(list);
+      row.append(insertShot);
+    });
+  }
+
+  function refreshInsertRow(): void {
+    const row = renderedRoot?.querySelector<HTMLElement>(
+      "#ms-instructions-insert",
+    );
+    if (row !== undefined && row !== null) {
+      buildInsertRow(row.ownerDocument, row);
     }
   }
 
@@ -936,6 +1178,7 @@ export function mountSubmitView(
       { value: "plugin", label: tr("Plugin") },
       { value: "graphics", label: tr("Graphics") },
       { value: "audio", label: tr("Audio") },
+      { value: "external", label: tr("External tool") },
     ] as const) {
       const label = doc.createElement("label");
       label.className = "ms-radio";
@@ -980,6 +1223,74 @@ export function mountSubmitView(
       setting(doc, tr("Description"), description, undefined, "description"),
       counter,
     );
+
+    const instructions = textControl(
+      doc,
+      "ms-instructions",
+      "instructions",
+      true,
+      12000,
+    );
+    describe(
+      instructions,
+      "ms-instructions-counter",
+      "ms-instructions-help",
+      "ms-instructions-error",
+    );
+    const instructionsCounter = paragraph(
+      doc,
+      `${instructions.value.length}/12000`,
+      "ms-help",
+    );
+    instructionsCounter.id = "ms-instructions-counter";
+    const instructionsField = setting(
+      doc,
+      tr("Instructions"),
+      instructions,
+      {
+        id: "ms-instructions-help",
+        text: tr("Optional Markdown. You can paste or drag images straight here."),
+      },
+      "instructions",
+    );
+    instructions.addEventListener("paste", (event) => {
+      const files = clipboardImageFiles(
+        (event as ClipboardEvent).clipboardData,
+      );
+      if (files.length > 0) {
+        event.preventDefault();
+        addInstructionImages(files);
+      }
+    });
+    instructionsField.addEventListener("dragenter", (event) => {
+      if (event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault();
+        instructionsField.classList.add("ms-dragover");
+      }
+    });
+    instructionsField.addEventListener("dragover", (event) => {
+      if (event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault();
+      }
+    });
+    instructionsField.addEventListener("dragleave", () => {
+      instructionsField.classList.remove("ms-dragover");
+    });
+    instructionsField.addEventListener("drop", (event) => {
+      if (!event.dataTransfer?.types.includes("Files")) {
+        return;
+      }
+      event.preventDefault();
+      instructionsField.classList.remove("ms-dragover");
+      addInstructionImages(Array.from(event.dataTransfer.files));
+    });
+    data.append(instructionsField, instructionsCounter);
+
+    const insertRow = doc.createElement("div");
+    insertRow.className = "ms-actions ms-instructions-insert";
+    insertRow.id = "ms-instructions-insert";
+    buildInsertRow(doc, insertRow);
+    data.append(insertRow);
 
     const tags = textControl(doc, "ms-tags", "tags");
     describe(tags, "ms-tags-help", "ms-tags-error");
@@ -1051,12 +1362,29 @@ export function mountSubmitView(
     }
     describe(website, "ms-website-error");
     data.append(setting(doc, tr("Website"), website, undefined, "website"));
+
+    if (type === "external") {
+      const url = textControl(doc, "ms-url", "url");
+      if (url instanceof HTMLInputElement) {
+        url.type = "url";
+      }
+      url.required = true;
+      describe(url, "ms-url-help", "ms-url-error");
+      data.append(
+        setting(doc, tr("Tool URL"), url, {
+          id: "ms-url-help",
+          text: tr("HTTPS address of the external tool."),
+        }, "url"),
+      );
+    }
     container.append(data);
 
-    const archive = section(doc, tr("File"));
-    renderZipArea(doc, archive, null);
-    renderVersionField(doc, archive);
-    container.append(archive);
+    if (type !== "external") {
+      const archive = section(doc, tr("File"));
+      renderZipArea(doc, archive, null);
+      renderVersionField(doc, archive);
+      container.append(archive);
+    }
 
     const captures = section(doc, tr("Screenshots"));
     renderScreenshots(doc, captures);
@@ -1182,8 +1510,198 @@ export function mountSubmitView(
     const form = doc.createElement("div");
     form.className = "ms-submit-form";
     renderNewForm(doc, form);
+    const previewContainer = doc.createElement("div");
+    previewContainer.id = "ms-preview-container";
+    previewContainer.className = "ms-preview-container";
+    previewContainer.hidden = !previewOpen;
+    form.append(previewContainer);
     form.append(renderSubmitButton(doc, "new"));
     body.append(form);
+    refreshPreview();
+  }
+
+  function previewVersion(input: SubmissionInput): string | null {
+    if (input.type === "graphics" || input.type === "audio") {
+      const value = version.trim();
+      return value === "" ? null : value;
+    }
+    return null;
+  }
+
+  function externalUrl(input: SubmissionInput): string | null {
+    if (input.type !== "external") {
+      return null;
+    }
+    try {
+      const url = new URL(input.url.trim());
+      return url.protocol === "https:" && url.host !== "" ? url.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function previewElement(
+    doc: Document,
+    input: SubmissionInput,
+  ): HTMLElement {
+    const name = input.name.trim() === "" ? tr("Your resource") : input.name.trim();
+    const description =
+      input.description.trim() === ""
+        ? tr("No description yet.")
+        : input.description.trim();
+    const versionLabel = previewVersion(input);
+    const typeLabel = typeOptionLabel(input.type);
+
+    const wrapper = doc.createElement("div");
+    wrapper.className = "ms-preview";
+
+    const cardHeading = doc.createElement("h3");
+    cardHeading.textContent = tr("Card in the catalog");
+    const card = doc.createElement("div");
+    card.className = "ms-preview-card";
+    const cover = screenshots[0];
+    if (cover !== undefined) {
+      const image = doc.createElement("img");
+      image.src = cover.url;
+      image.alt = "";
+      image.className = "ms-preview-cover";
+      card.append(image);
+    } else {
+      const placeholder = doc.createElement("div");
+      placeholder.className = "ms-preview-cover-placeholder";
+      const placeholderType = doc.createElement("span");
+      placeholderType.textContent = typeLabel;
+      const placeholderName = doc.createElement("strong");
+      placeholderName.textContent = name;
+      placeholder.append(placeholderType, placeholderName);
+      card.append(placeholder);
+    }
+    const cardName = doc.createElement("p");
+    cardName.className = "ms-preview-name";
+    cardName.textContent = name;
+    const cardType = doc.createElement("p");
+    cardType.className = "ms-help";
+    cardType.textContent = typeLabel;
+    const cardDescription = doc.createElement("p");
+    cardDescription.textContent = description;
+    card.append(cardName, cardType, cardDescription);
+    const tags = parseTags(input.tags);
+    if (tags.length > 0) {
+      const list = doc.createElement("ul");
+      list.className = "ms-preview-tags";
+      for (const tag of tags) {
+        const item = doc.createElement("li");
+        item.textContent = tag;
+        list.append(item);
+      }
+      card.append(list);
+    }
+    if (versionLabel !== null) {
+      const pill = doc.createElement("span");
+      pill.className = "ms-pill";
+      pill.textContent = `v${versionLabel}`;
+      card.append(pill);
+    }
+
+    const pageHeading = doc.createElement("h3");
+    pageHeading.textContent = tr("Resource page");
+    const page = doc.createElement("div");
+    page.className = "ms-preview-page";
+    const pageName = doc.createElement("h4");
+    pageName.textContent = name;
+    const pageMeta = doc.createElement("p");
+    pageMeta.className = "ms-help";
+    pageMeta.textContent =
+      versionLabel === null ? typeLabel : `${typeLabel} · v${versionLabel}`;
+    const pageDescription = doc.createElement("p");
+    pageDescription.textContent = description;
+    page.append(pageName, pageMeta, pageDescription);
+
+    if (screenshots.length > 0) {
+      const gallery = doc.createElement("div");
+      gallery.className = "ms-preview-gallery";
+      screenshots.forEach((item, index) => {
+        const image = doc.createElement("img");
+        image.src = item.url;
+        image.alt = tr("Screenshot {number} of {name}", {
+          number: index + 1,
+          name,
+        });
+        image.loading = "lazy";
+        gallery.append(image);
+      });
+      page.append(gallery);
+    }
+
+    if (input.instructions.trim() !== "") {
+      const heading = doc.createElement("h4");
+      heading.textContent = tr("Instructions");
+      const body = doc.createElement("p");
+      body.className = "ms-preview-instructions";
+      body.textContent = input.instructions;
+      page.append(heading, body);
+    }
+
+    const credits = parseCredits(input.credits);
+    if (credits.length > 0) {
+      const heading = doc.createElement("h4");
+      heading.textContent = tr("Credits");
+      const body = doc.createElement("p");
+      body.textContent = credits.join(", ");
+      page.append(heading, body);
+    }
+
+    if (input.license.trim() !== "") {
+      const license = doc.createElement("p");
+      license.className = "ms-help";
+      license.textContent = tr("License: {license}", {
+        license: input.license.trim(),
+      });
+      page.append(license);
+    }
+
+    const link = externalUrl(input);
+    if (link !== null) {
+      const anchor = doc.createElement("a");
+      anchor.href = link;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = tr("Go to the website");
+      page.append(anchor);
+    }
+
+    wrapper.append(cardHeading, card, pageHeading, page);
+    return wrapper;
+  }
+
+  // The editor has a single custom-dialog slot, so the preview lives
+  // inline in the form instead of opening a nested dialog.
+  let previewOpen = false;
+
+  function refreshPreview(): void {
+    const container = renderedRoot?.querySelector<HTMLElement>(
+      "#ms-preview-container",
+    );
+    if (container === undefined || container === null) {
+      return;
+    }
+    container.hidden = !previewOpen;
+    if (previewOpen) {
+      container.replaceChildren(
+        previewElement(container.ownerDocument, readFields()),
+      );
+    }
+  }
+
+  function togglePreview(): void {
+    previewOpen = !previewOpen;
+    refreshPreview();
+    if (previewOpen) {
+      const container = renderedRoot?.querySelector<HTMLElement>(
+        "#ms-preview-container",
+      );
+      container?.scrollIntoView?.({ block: "start" });
+    }
   }
 
   function renderSubmitButton(
@@ -1207,6 +1725,22 @@ export function mountSubmitView(
       }
     });
     actions.append(submit);
+    if (kind === "new") {
+      const preview = button(
+        doc,
+        previewOpen ? tr("Hide preview") : tr("Show preview"),
+        "ms-btn",
+      );
+      preview.setAttribute("aria-pressed", String(previewOpen));
+      preview.addEventListener("click", () => {
+        togglePreview();
+        preview.textContent = previewOpen
+          ? tr("Hide preview")
+          : tr("Show preview");
+        preview.setAttribute("aria-pressed", String(previewOpen));
+      });
+      actions.append(preview);
+    }
     return actions;
   }
 
@@ -1463,6 +1997,10 @@ export function mountSubmitView(
     if (disposed) {
       return;
     }
+    withPreservedScroll(host, renderContent);
+  }
+
+  function renderContent(): void {
     host.replaceChildren();
     const root = doc.createElement("div");
     root.className = "ms-submit";
@@ -1616,14 +2154,43 @@ export function mountSubmitView(
     zipWarnings = [];
     zipNotice = null;
 
-    const placeholders = screenshots.map(
-      (_item, index) => `docs/capturas/${index + 1}.png`,
-    );
-    const ficha = buildFicha(input, placeholders);
+    const payload = submissionPayload(input);
+    // The published schema does not know `instructions` yet; validate it
+    // here and keep it out of the ficha handed to validateFicha.
+    const ficha: Record<string, unknown> = {
+      schema: 1,
+      ...payload,
+      screenshots:
+        input.type === "external"
+          ? []
+          : screenshots.map(
+              (item, index) =>
+                `docs/capturas/${index + 1}.${screenshotExtension(item.file)}`,
+            ),
+    };
+    if (input.instructions.trim() !== "") {
+      delete ficha["instructions"];
+    }
     fieldErrors = validateFicha(ficha);
+    if (input.instructions.trim().length > 12000) {
+      fieldErrors["instructions"] = tr(
+        "Instructions are too long (at most 12,000 characters).",
+      );
+    }
+    if (input.type === "external" && fieldErrors["url"] === undefined) {
+      if (input.url.trim() === "") {
+        fieldErrors["url"] = tr("Write the tool URL.");
+      } else if (!input.url.trim().startsWith("https://")) {
+        fieldErrors["url"] = tr("The tool URL must start with https://.");
+      }
+    }
     const shotError = screenshotsError();
     if (shotError !== null) {
       fieldErrors["screenshots"] = shotError;
+    } else if (screenshots.length === 0) {
+      fieldErrors["screenshots"] = tr(
+        "Upload at least one screenshot: the first one will be the cover.",
+      );
     }
 
     if (Object.keys(fieldErrors).length > 0) {
@@ -1631,45 +2198,48 @@ export function mountSubmitView(
       return;
     }
 
-    const zip = await resolveZip("", null);
-    if (!zip.ok) {
-      zipFieldError(zip.message);
-      render();
-      return;
-    }
-
-    if (zip.bytes.length > MAX_ZIP_BYTES) {
-      zipFieldError(tr("The ZIP is larger than 50 MB."));
-      render();
-      return;
-    }
-
-    const check = await checkZip(zip.bytes, zip.name, input.type, {
-      tag: null,
-      catalog: store.snapshot.catalog,
-      resourceId: null,
-    });
-    zipErrors = [...check.errors];
-    zipWarnings = [...check.warnings];
-    if (zipErrors.length > 0) {
-      fieldErrors["zip"] = zipErrors.join("\n");
-      render();
-      return;
-    }
-
     const data = new FormData();
-    data.set("catalog", JSON.stringify(formPayload(input)));
-    data.set(
-      "zip",
-      new File([zip.bytes as unknown as BlobPart], zip.name, {
-        type: "application/zip",
-      }),
-    );
+    data.set("catalog", JSON.stringify(payload));
     for (const item of screenshots) {
       data.append("screenshot", item.file, item.file.name);
     }
-    if (input.type === "graphics" || input.type === "audio") {
-      data.set("version", version.trim() === "" ? "1.0" : version.trim());
+
+    if (input.type !== "external") {
+      const zip = await resolveZip("", null);
+      if (!zip.ok) {
+        zipFieldError(zip.message);
+        render();
+        return;
+      }
+
+      if (zip.bytes.length > MAX_ZIP_BYTES) {
+        zipFieldError(tr("The ZIP is larger than 50 MB."));
+        render();
+        return;
+      }
+
+      const check = await checkZip(zip.bytes, zip.name, input.type, {
+        tag: null,
+        catalog: store.snapshot.catalog,
+        resourceId: null,
+      });
+      zipErrors = [...check.errors];
+      zipWarnings = [...check.warnings];
+      if (zipErrors.length > 0) {
+        fieldErrors["zip"] = zipErrors.join("\n");
+        render();
+        return;
+      }
+
+      data.set(
+        "zip",
+        new File([zip.bytes as unknown as BlobPart], zip.name, {
+          type: "application/zip",
+        }),
+      );
+      if (input.type === "graphics" || input.type === "audio") {
+        data.set("version", version.trim() === "" ? "1.0" : version.trim());
+      }
     }
 
     sending = true;
@@ -1719,6 +2289,9 @@ export function mountSubmitView(
         : null;
     if (activeTicket !== null) {
       ticket = null;
+    }
+    if (code !== null) {
+      void codes.set(code);
     }
     sent = true;
     success = {
@@ -1835,7 +2408,10 @@ export function mountSubmitView(
       `/my/resources/${encodeURIComponent(resource.id)}/version`,
       {
         method: "POST",
-        token: sessions.current()?.token ?? null,
+        ...managementAuth(
+          sessions.current()?.token ?? null,
+          codes.current(),
+        ),
         form: data,
       },
     );
@@ -1891,6 +2467,8 @@ export function mountSubmitView(
       "credits",
       "license",
       "website",
+      "url",
+      "instructions",
       "version",
       "zip",
       "screenshots",
@@ -1941,6 +2519,31 @@ export function mountSubmitView(
       mode !== "new" ||
       resourceId !== ""
     );
+  }
+
+  // The editor has a single custom-dialog slot, so confirm through its
+  // own confirm dialog instead: the safe choice takes the primary slot
+  // and the destructive one the red-tinted cancel slot (labels swapped).
+  function confirmDiscard(): void {
+    void ctx.ui
+      .showConfirmDialog({
+        title: tr("Discard the submission"),
+        message: tr("If you leave, what you have filled in will be lost."),
+        confirmLabel: tr("Keep editing"),
+        cancelLabel: tr("Discard"),
+      })
+      .then((keepEditing) => {
+        confirming = false;
+        const run = pendingProceed;
+        pendingProceed = null;
+        if (!keepEditing && !disposed) {
+          run?.();
+        }
+      })
+      .catch(() => {
+        confirming = false;
+        pendingProceed = null;
+      });
   }
 
   const unsubscribe = store.subscribe(() => {
@@ -1999,25 +2602,7 @@ export function mountSubmitView(
       pendingProceed = proceed;
       if (!confirming) {
         confirming = true;
-        void ctx.ui
-          .showConfirmDialog({
-            title: tr("Discard the submission"),
-            message: tr("If you leave, what you have filled in will be lost."),
-            confirmLabel: tr("Discard"),
-            cancelLabel: tr("Keep editing"),
-          })
-          .then((confirmed) => {
-            confirming = false;
-            const run = pendingProceed;
-            pendingProceed = null;
-            if (confirmed && !disposed) {
-              run?.();
-            }
-          })
-          .catch(() => {
-            confirming = false;
-            pendingProceed = null;
-          });
+        confirmDiscard();
       }
       return false;
     },

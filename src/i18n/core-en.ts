@@ -55,6 +55,10 @@ export const CORE_EN: Record<string, string> = {
     '"{plugin}" needs "{dep}" {requirement}, but the catalog has version {version}.',
   '"{plugin}" necesita "{dep}", que no está en el catálogo. Instálalo a mano antes.':
     '"{plugin}" needs "{dep}", which is not in the catalog. Install it by hand first.',
+  '"{plugin}" necesita "{dep}", pero más de un recurso del catálogo publica ese nombre; instálalo a mano.':
+    '"{plugin}" needs "{dep}", but more than one catalog resource publishes that name; install it by hand.',
+  "La carpeta {dir} pertenece a otro recurso instalado ({id}) y no se puede borrar.":
+    "The folder {dir} belongs to another installed resource ({id}) and cannot be deleted.",
   '"{plugin}" no es compatible con "{installed}", que está instalado. Desinstálalo antes.':
     '"{plugin}" is not compatible with "{installed}", which is installed. Uninstall it first.',
   '"{installed}", que está instalado, no es compatible con "{plugin}". Desinstálalo antes.':

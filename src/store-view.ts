@@ -47,7 +47,11 @@ function setSelectOptions(
     entry.textContent = option.label;
     select.append(entry);
   }
-  select.value = value;
+  // A select whose value matches no option (the initial "" before the
+  // first render) shows blank in the editor. Fall back to the first option.
+  select.value = options.some((option) => option.value === value)
+    ? value
+    : (options[0]?.value ?? "");
 }
 
 function createSelect(

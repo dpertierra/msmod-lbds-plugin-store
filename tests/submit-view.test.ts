@@ -95,6 +95,14 @@ function createFake(initialSession: Session | null): Fake {
     ui: {
       openUrl: vi.fn(async () => {}),
       showConfirmDialog: vi.fn(async () => true),
+      showCustomDialog: vi.fn(
+        (options: { render: (body: HTMLElement) => void }) => {
+          const body = document.createElement("div");
+          document.body.append(body);
+          options.render(body);
+          return { close(): void {} };
+        },
+      ),
     },
     clipboard: {
       writeText: vi.fn(async () => {}),
@@ -173,6 +181,19 @@ async function choosePlugin(panel: HTMLElement): Promise<void> {
   picker.value = "Plugins/Mi plugin";
   picker.dispatchEvent(new Event("change", { bubbles: true }));
   await settle();
+}
+
+function addScreenshot(panel: HTMLElement): void {
+  const input = panel.querySelector<HTMLInputElement>("#ms-screenshots");
+  if (input === null) {
+    throw new Error("missing screenshots input");
+  }
+  const file = new File(["fake-png"], "captura.png", { type: "image/png" });
+  Object.defineProperty(input, "files", {
+    value: [file],
+    configurable: true,
+  });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 async function openAnonymousTicket(panel: HTMLElement): Promise<void> {
@@ -254,6 +275,7 @@ describe("mountSubmitView", () => {
 
     await choosePlugin(panel);
     setInput(panel, "#ms-description", "Un plugin para probar.");
+    addScreenshot(panel);
     buttonByText(panel, "Enviar")?.click();
     await settle();
 
@@ -318,6 +340,7 @@ describe("mountSubmitView", () => {
     await openAnonymousTicket(panel);
     await choosePlugin(panel);
     setInput(panel, "#ms-description", "Un plugin para probar.");
+    addScreenshot(panel);
     buttonByText(panel, "Enviar")?.click();
     await settle();
 
@@ -356,6 +379,7 @@ describe("mountSubmitView", () => {
     expect(credits?.value).toBe("Uno\nDos");
 
     setInput(panel, "#ms-description", "Un plugin para probar.");
+    addScreenshot(panel);
 
     const send = buttonByText(panel, "Enviar");
     expect(send).toBeDefined();
@@ -422,6 +446,7 @@ describe("mountSubmitView", () => {
     await settle();
     await choosePlugin(panel);
     setInput(panel, "#ms-description", "Un plugin para probar.");
+    addScreenshot(panel);
 
     buttonByText(panel, "Enviar")?.click();
     await settle();
@@ -534,17 +559,19 @@ describe("mountSubmitView", () => {
 
     setInput(panel, "#ms-name", "Algo escrito");
     const proceed = vi.fn();
+    (
+      fake.ctx.ui.showConfirmDialog as unknown as {
+        mockResolvedValue(value: boolean): void;
+      }
+    ).mockResolvedValue(false);
     expect(view.requestClose(proceed)).toBe(false);
 
     const confirm = (fake.ctx.ui.showConfirmDialog as unknown as {
       mock: { calls: unknown[][] };
-    }).mock.calls[0]?.[0];
-    expect(confirm).toEqual({
-      title: "Descartar el envío",
-      message: "Si sales, se pierde lo que has rellenado.",
-      confirmLabel: "Descartar",
-      cancelLabel: "Seguir editando",
-    });
+    }).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(confirm["title"]).toBe("Descartar el envío");
+    expect(confirm["confirmLabel"]).toBe("Seguir editando");
+    expect(confirm["cancelLabel"]).toBe("Descartar");
 
     await settle();
     expect(proceed).toHaveBeenCalledTimes(1);
@@ -553,12 +580,12 @@ describe("mountSubmitView", () => {
 
   it("does not run proceed when the maker keeps editing", async () => {
     const fake = createFake(SESSION);
-    vi.stubGlobal("fetch", vi.fn());
     (
       fake.ctx.ui.showConfirmDialog as unknown as {
         mockResolvedValue(value: boolean): void;
       }
-    ).mockResolvedValue(false);
+    ).mockResolvedValue(true);
+    vi.stubGlobal("fetch", vi.fn());
     const panel = document.createElement("div");
     document.body.append(panel);
 
@@ -595,10 +622,26 @@ describe("mountSubmitView", () => {
     setInput(panel, "#ms-name", "Algo escrito");
     const first = vi.fn();
     const second = vi.fn();
+    let resolveConfirm!: (keepEditing: boolean) => void;
+    (
+      fake.ctx.ui.showConfirmDialog as unknown as {
+        mockImplementation(
+          impl: () => Promise<boolean>,
+        ): void;
+      }
+    ).mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve;
+        }),
+    );
     expect(view.requestClose(first)).toBe(false);
     expect(view.requestClose(second)).toBe(false);
     expect(fake.ctx.ui.showConfirmDialog).toHaveBeenCalledTimes(1);
 
+    // The second request replaced the pending proceed; resolving the
+    // native dialog with Discard (false under the swapped labels) runs it.
+    resolveConfirm(false);
     await settle();
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
@@ -644,6 +687,126 @@ describe("mountSubmitView", () => {
     expect(picker?.value).toBe("res-1");
     expect(panel.textContent).toContain("Subir versión nueva");
     expect(buttonByText(panel, "Enviar versión")).toBeDefined();
+    view.dispose();
+  });
+
+  it("submits an external tool with URL and instructions and no ZIP", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn(async () =>
+      response({ ok: true, issue_url: "https://gitlab.com/i/3" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    const radio = panel.querySelector<HTMLInputElement>(
+      'input[data-field="type"][value="external"]',
+    );
+    expect(radio).not.toBeNull();
+    radio!.checked = true;
+    radio!.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+
+    expect(panel.querySelector("#ms-url")).not.toBeNull();
+    expect(panel.querySelector('[data-field="zip"]')).toBeNull();
+
+    setInput(panel, "#ms-name", "Mi herramienta");
+    setInput(panel, "#ms-description", "Una herramienta para probar.");
+    setInput(panel, "#ms-instructions", "Descarga y ejecuta.");
+    setInput(panel, "#ms-url", "https://example.com/herramienta");
+    addScreenshot(panel);
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    const data = init.body as FormData;
+    expect(data.get("zip")).toBeNull();
+    expect(data.get("screenshot")).not.toBeNull();
+    const catalog = JSON.parse(String(data.get("catalog"))) as Record<
+      string,
+      unknown
+    >;
+    expect(catalog["type"]).toBe("external");
+    expect(catalog["url"]).toBe("https://example.com/herramienta");
+    expect(catalog["instructions"]).toBe("Descarga y ejecuta.");
+    view.dispose();
+  });
+
+  it("inserts a screenshot into the instructions at the cursor", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    addScreenshot(panel);
+    setInput(panel, "#ms-instructions", "Antes ");
+
+    buttonByText(panel, "Insertar captura 1")?.click();
+    await settle();
+
+    const instructions = panel.querySelector<HTMLTextAreaElement>(
+      "#ms-instructions",
+    );
+    expect(instructions?.value).toContain(
+      "![Captura 1](docs/capturas/1.png)",
+    );
+    view.dispose();
+  });
+
+  it("opens a preview of the resource being filled in", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    setInput(panel, "#ms-name", "Mi plugin");
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+    setInput(panel, "#ms-instructions", "Copia la carpeta en Plugins.");
+
+    expect(buttonByText(panel, "Ver preview")).toBeDefined();
+    buttonByText(panel, "Ver preview")?.click();
+    await settle();
+
+    expect(document.body.textContent).toContain("Tarjeta en el catálogo");
+    expect(document.body.textContent).toContain("Mi plugin");
+    expect(document.body.textContent).toContain("Página del recurso");
+    expect(document.body.textContent).toContain(
+      "Copia la carpeta en Plugins.",
+    );
+    expect(buttonByText(panel, "Ocultar preview")).toBeDefined();
+
+    buttonByText(panel, "Ocultar preview")?.click();
+    await settle();
+    expect(
+      panel.querySelector<HTMLElement>("#ms-preview-container")?.hidden,
+    ).toBe(true);
+    expect(buttonByText(panel, "Ver preview")).toBeDefined();
     view.dispose();
   });
 });

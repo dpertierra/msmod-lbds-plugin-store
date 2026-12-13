@@ -2,8 +2,8 @@
  * Vendored copy of the Maker Studio mod API types.
  *
  * Source: https://github.com/Toskan4134/maker-studio-dev
- * Branch: v1.12.0
- * Commit: 62d91f0
+ * Release: v1.12.0
+ * Commit: cec86343c
  * API version: 1.0.5
  *
  * Do not edit: copy it again when targeting a newer API version.
@@ -259,7 +259,7 @@ export interface MenuItemDef {
   isChecked?: () => boolean;
   /**
    * Optional icon, rendered in the same style as built-in menu items.
-   * Accepts a built-in icon name (e.g. "database", "code", "save", "grid"),
+   * Accepts a built-in icon name (every icon in ui/Icons.tsx has one, e.g. "database"),
    * raw inline SVG markup, or a single unicode glyph.
    */
   icon?: string;

@@ -114,6 +114,22 @@ export const CSS = `
   box-sizing: border-box;
 }
 
+.lbds-filters select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: pointer;
+}
+
+.lbds-store-dialog .ms-field input[list] {
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
 .lbds-count {
   flex-shrink: 0;
   margin: 0;
@@ -541,6 +557,139 @@ export const CSS = `
   overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;
+}
+
+.ms-field.ms-dragover textarea {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ms-instructions-insert {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ms-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.ms-preview h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ms-preview-card,
+.ms-preview-page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.ms-preview-card p,
+.ms-preview-page p {
+  margin: 0;
+}
+
+.ms-preview-cover {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.ms-preview-cover-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px 12px;
+  border-radius: 4px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.ms-preview-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ms-preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ms-preview-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.ms-preview-gallery img {
+  width: 100%;
+  border-radius: 4px;
+}
+
+.ms-preview-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ms-preview-page h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.ms-confirm-message {
+  margin: 0;
+  padding: 16px 16px 0;
+  color: var(--text-primary);
+}
+
+.ms-confirm-actions {
+  justify-content: flex-end;
+  padding: 12px 16px 16px;
+}
+
+.ms-discard-btn {
+  border: 1px solid var(--danger, #d9534f);
+  background: transparent;
+  color: var(--danger, #d9534f);
+}
+
+.ms-edit-ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.ms-edit-thumb {
+  width: 56px;
+  height: 42px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ms-capture.is-removed {
+  opacity: 0.45;
 }
 
 .ms-code {

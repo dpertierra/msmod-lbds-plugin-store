@@ -18,6 +18,7 @@ export const ES: Record<string, string> = {
   "Audio": "Audio",
   "CC BY 4.0": "CC BY 4.0",
   "Cancel": "Cancelar",
+  "Card in the catalog": "Tarjeta en el catálogo",
   "Choose a ZIP": "Elegir un ZIP",
   "Choose a folder": "Elige una carpeta",
   "Choose a resource": "Elige un recurso",
@@ -37,38 +38,63 @@ export const ES: Record<string, string> = {
   "Credits (required)": "Créditos (obligatorio)",
   "Data": "Datos",
   "Description": "Descripción",
+  "Close": "Cerrar",
+  "Did you submit without an account? Enter your management code":
+    "¿Lo enviaste sin cuenta? Escribe tu código de gestión",
   "Discard": "Descartar",
+  "Done. In a few minutes you will be a Maintainer; you will get a private Discord message when it is done.":
+    "Listo. En unos minutos serás Maintainer; te llegará un mensaje privado por Discord cuando esté hecho.",
   "Discard the submission": "Descartar el envío",
   "Edit entry": "Editar ficha",
+  "Edit on the web": "Editar en la web",
   "Entry": "Ficha",
+  "Entry submitted. The catalog will update in a few minutes.":
+    "Ficha enviada. El catálogo se actualizará en unos minutos.",
   "External tool": "Herramienta externa",
   "File": "Archivo",
   "Free use with credits": "Uso libre con créditos",
   "Free use without credits": "Uso libre sin créditos",
+  "Forget code": "Olvidar código",
   "From the project": "Desde el proyecto",
+  "Go to the website": "Ir a la web",
   "Graphics": "Gráficos",
   "If you leave, what you have filled in will be lost.":
     "Si sales, se pierde lo que has rellenado.",
+  "HTTPS address of the external tool.":
+    "Dirección https de la herramienta externa.",
+  "Insert image": "Insertar imagen",
+  "Insert screenshot {number}": "Insertar captura {number}",
   "Installed": "Instalados",
+  "Instructions": "Instrucciones",
+  "Instructions are too long (at most 12,000 characters).":
+    "Las instrucciones son demasiado largas (como máximo 12.000 caracteres).",
+  "Keep at least one screenshot: the first one will be the cover.":
+    "Conserva al menos una captura: la primera será la portada.",
   "Keep editing": "Seguir editando",
+  "Keep or upload at least one screenshot: the first one will be the cover.":
+    "Conserva o sube al menos una captura: la primera será la portada.",
   "Keep it somewhere safe: it is the only way to manage your resource without an account and we will not show it again.":
     "Guárdalo en un lugar seguro: es la única forma de gestionar tu recurso sin cuenta y no lo volveremos a mostrar.",
   "LBDS Store": "Tienda LBDS",
   "LBDS Store…": "Tienda LBDS…",
   "License": "Licencia",
   "License (required)": "Licencia (obligatorio)",
+  "License: {license}": "Licencia: {license}",
+  "Link GitLab": "Vincular GitLab",
   "Link 1 resource and become a Maintainer":
     "Vincular y ser Maintainer de 1 recurso",
   "Link {count} resources and become a Maintainer":
     "Vincular y ser Maintainer de {count} recursos",
   "Loading catalog…": "Cargando catálogo…",
   "Loading folders…": "Cargando carpetas…",
+  "Loading the entry…": "Cargando la ficha…",
   "Loading your resources…": "Cargando tus recursos…",
   "My resources": "Mis recursos",
   "Name": "Nombre",
   "Name, description, tag or author":
     "Nombre, descripción, etiqueta o autor",
   "No description": "Sin descripción",
+  "No description yet.": "Sin descripción todavía.",
   "No project": "Sin proyecto",
   "No project is open. Open a La Base de Sky project to use the store.":
     "No hay ningún proyecto abierto. Abre un proyecto de La Base de Sky para usar la tienda.",
@@ -81,12 +107,20 @@ export const ES: Record<string, string> = {
   "Not found: {paths}.": "No se han encontrado: {paths}.",
   "Not installed": "No instalados",
   "One person or group per line": "Una persona o grupo por línea",
+  "Optional Markdown. You can paste or drag images straight here.":
+    "Markdown opcional. Podés pegar o arrastrar imágenes directamente acá.",
+  "Optional Markdown. You can insert the screenshots you upload.":
+    "Markdown opcional. Puedes insertar las capturas que subas.",
   "Open a project to build the ZIP from it.":
     "Abre un proyecto para montar el ZIP desde él.",
   "Open again": "Abrir otra vez",
+  "Paste, drag or choose an image": "Pegá, arrastrá o elegí una imagen",
   "Plugin": "Plugin",
   "Plugin folder": "Carpeta del plugin",
   "Plugins": "Plugins",
+  "Prefer editing catalog.yml by hand? See the guide":
+    "¿Prefieres editar catalog.yml a mano? Ver la guía",
+  "Hide preview": "Ocultar preview",
   "Reason: {reason}": "Motivo: {reason}",
   "Refresh": "Actualizar",
   "Refresh list": "Actualizar lista",
@@ -96,12 +130,17 @@ export const ES: Record<string, string> = {
   "Repository": "Repositorio",
   "Resource": "Recurso",
   "Resource name…": "Nombre del recurso…",
+  "Resource page": "Página del recurso",
   "Resource submitted. The moderation team will review it and let you know.":
     "Recurso enviado. El equipo de moderación lo revisará y te avisará.",
   "Resources you submitted with Discord can move to your GitLab account. You will be a Maintainer of their repositories and can upload changes directly.":
     "Tus recursos enviados con Discord pueden pasar a tu cuenta de GitLab. Serás Maintainer de sus repositorios y podrás subir cambios directamente.",
   "Retry": "Reintentar",
   "Run in debug mode": "Ejecutar en modo debug",
+  "Save entry": "Guardar ficha",
+  "Show preview": "Ver preview",
+  "Screenshot": "Captura",
+  "Screenshot {number} of {name}": "Captura {number} de {name}",
   "Screenshots": "Capturas",
   "Search": "Buscar",
   "Search in your resources": "Buscar en tus recursos",
@@ -109,6 +148,8 @@ export const ES: Record<string, string> = {
   "Separated by commas, for example: combat, interface":
     "Separadas por comas, por ejemplo: combate, interfaz",
   "Sign in": "Iniciar sesión",
+  "Sign in or enter your code to see your resources.":
+    "Inicia sesión o escribe tu código para ver tus recursos.",
   "Sign out": "Cerrar sesión",
   "Signed in as {account}.": "Sesión iniciada como {account}.",
   "Start over": "Volver a empezar",
@@ -119,6 +160,7 @@ export const ES: Record<string, string> = {
   "Submit version": "Enviar versión",
   "Submit without an account": "Enviar sin cuenta",
   "Tags": "Etiquetas",
+  "That management code is not valid.": "Ese código de gestión no es válido.",
   "The ZIP is larger than 50 MB.": "El ZIP pesa más de 50 MB.",
   "The action could not be completed: {error}":
     "La acción no se ha completado: {error}",
@@ -127,6 +169,8 @@ export const ES: Record<string, string> = {
   "The code has expired.": "El código ha caducado.",
   "The game is already open: close it and open it again in debug mode.":
     "El juego ya está abierto: ciérralo y vuelve a abrirlo en modo debug.",
+  "The tool URL must start with https://.":
+    "La URL de la herramienta externa tiene que empezar por https://.",
   "The version must be greater than the published one ({tag}).":
     "La versión tiene que ser mayor que la publicada ({tag}).",
   "There are {count} updates in the LBDS Store":
@@ -135,15 +179,25 @@ export const ES: Record<string, string> = {
     "Hay 1 actualización en la Tienda LBDS",
   "This project is not from La Base de Sky. The store only works with LBDS projects.":
     "Este proyecto no es de La Base de Sky. La tienda solo funciona con proyectos de LBDS.",
+  "This resource has no entry yet: saving it will complete it.":
+    "Este recurso aún no tiene ficha: al guardarla se completará.",
   "This resource has no ZIP.": "Este recurso no tiene ZIP.",
   "To submit resources from Maker Studio you can sign in with your GitLab or Discord account, or submit without an account. Both are done in the browser.":
     "Para enviar recursos desde Maker Studio puedes iniciar sesión con tu cuenta de GitLab o de Discord, o enviar sin cuenta. Las dos cosas se hacen en el navegador.",
+  "Tool URL": "URL de la herramienta",
   "Try again": "Volver a intentar",
   "Type": "Tipo",
+  "Type: {type}": "Tipo: {type}",
   "Unknown LBDS version": "Versión de LBDS desconocida",
   "Up to 8 images. The first one will be the cover.":
     "Hasta 8 imágenes. La primera será la portada.",
+  "Up to 8 images. The first one will be the cover. At least one is required.":
+    "Hasta 8 imágenes. La primera será la portada. Obligatoria al menos una.",
+  "Upload at least one screenshot: the first one will be the cover.":
+    "Sube al menos una captura: la primera será la portada.",
   "Upload new version": "Subir versión nueva",
+  "Use code": "Usar código",
+  "Using a management code.": "Usando un código de gestión.",
   "Use only numbers separated by dots, like 1.0.":
     "Usa solo números separados por puntos, como 1.0.",
   "Version": "Versión",
@@ -159,7 +213,9 @@ export const ES: Record<string, string> = {
   "Website": "Web",
   "What do you want to submit?": "¿Qué quieres enviar?",
   "With update": "Con actualización",
+  "Write the tool URL.": "Escribe la URL de la herramienta.",
   "Write the version.": "Escribe la versión.",
+  "Write your management code.": "Escribe tu código de gestión.",
   "You are submitting without an account. When you finish you will receive a code to manage the resource.":
     "Vas a enviar sin cuenta. Al terminar recibirás un código para gestionar el recurso.",
   "You have no published resources with this account.":
@@ -167,7 +223,10 @@ export const ES: Record<string, string> = {
   "You have no published resources. If you maintain a resource on GitLab, sign in with that account.":
     "No tienes recursos publicados. Si mantienes un recurso en GitLab, inicia sesión con esa cuenta.",
   "You have no requests.": "No tienes solicitudes.",
+  "You are using a management code. To save changes you may need the web verification.":
+    "Estás usando un código de gestión. Para guardar los cambios puede que necesites la verificación de la web.",
   "Your requests": "Tus solicitudes",
+  "Your resource": "Tu recurso",
   "Your resources": "Tus recursos",
   "Your session has expired. Sign in again.":
     "Tu sesión ha caducado. Vuelve a iniciar sesión.",

@@ -1,12 +1,15 @@
 import type { FichaType } from "@la-base-de-sky/catalog-core";
 
 import { apiRequest } from "./api.js";
+import { withPreservedScroll } from "./dialog.js";
+import { mountEditFicha } from "./edit-ficha.js";
+import type { EditFichaHandle } from "./edit-ficha.js";
 import { isSpanish, tr } from "./i18n.js";
+import { managementAuth } from "./management-code.js";
+import type { ManagementCodeStore } from "./management-code.js";
 import type { SessionStore } from "./session-store.js";
 import { ensureStyles } from "./styles.js";
 import type { ModContext } from "./vendor/mod-api.js";
-
-const MY_URL = "https://recursos.labasedesky.es/mis-recursos/";
 
 function typeLabel(type: FichaType | "external"): string {
   switch (type) {
@@ -62,6 +65,7 @@ export interface MyResponse {
 
 export interface MyViewOptions {
   onUploadVersion(resourceId: string): void;
+  managementCodes?: ManagementCodeStore;
 }
 
 export interface MyView {
@@ -161,6 +165,12 @@ export function mountMyView(
   let data: MyResponse | null = null;
   let disposed = false;
   let searchQuery = "";
+  let codeError = "";
+  let linkMessage: string | null = null;
+  let linkBusy = false;
+  let editing: MyResource | null = null;
+  let editHandle: EditFichaHandle | null = null;
+  let editHostEl: HTMLElement | null = null;
 
   function openUrl(url: string): void {
     if (url === "") {
@@ -199,7 +209,8 @@ export function mountMyView(
 
     const edit = button(doc, tr("Edit entry"));
     edit.addEventListener("click", () => {
-      openUrl(MY_URL);
+      editing = resource;
+      render();
     });
     actions.append(edit);
 
@@ -209,11 +220,13 @@ export function mountMyView(
     });
     actions.append(catalog);
 
-    const repo = button(doc, tr("Repository"));
-    repo.addEventListener("click", () => {
-      openUrl(resource.repo_url);
-    });
-    actions.append(repo);
+    if (resource.repo_url !== "") {
+      const repo = button(doc, tr("Repository"));
+      repo.addEventListener("click", () => {
+        openUrl(resource.repo_url);
+      });
+      actions.append(repo);
+    }
 
     card.append(actions);
     return card;
@@ -264,9 +277,12 @@ export function mountMyView(
     if (count === 0) {
       return null;
     }
-    const notice = doc.createElement("div");
+    const notice = doc.createElement("section");
     notice.className = "ms-notice ms-my-link";
+    const heading = doc.createElement("h3");
+    heading.textContent = tr("Link GitLab");
     notice.append(
+      heading,
       paragraph(
         doc,
         tr(
@@ -274,17 +290,138 @@ export function mountMyView(
         ),
       ),
     );
+    if (linkMessage !== null) {
+      notice.append(paragraph(doc, linkMessage, "ms-help"));
+      return notice;
+    }
     const open = button(
       doc,
       count === 1
         ? tr("Link 1 resource and become a Maintainer")
         : tr("Link {count} resources and become a Maintainer", { count }),
     );
+    open.disabled = linkBusy || sessions.current() === null;
     open.addEventListener("click", () => {
-      openUrl(MY_URL);
+      void linkGitlab();
     });
     notice.append(open);
     return notice;
+  }
+
+  async function linkGitlab(): Promise<void> {
+    const session = sessions.current();
+    if (session === null || linkBusy) {
+      return;
+    }
+    linkBusy = true;
+    render();
+    const result = await apiRequest<{ issues?: string[] }>(
+      "/my/link-gitlab",
+      { method: "POST", token: session.token, json: {} },
+    );
+    linkBusy = false;
+    if (disposed) {
+      return;
+    }
+    linkMessage = result.ok
+      ? tr(
+          "Done. In a few minutes you will be a Maintainer; you will get a private Discord message when it is done.",
+        )
+      : result.error;
+    render();
+    if (result.ok) {
+      void load();
+    }
+  }
+
+  function exitEdit(): void {
+    editing = null;
+    editHandle?.dispose();
+    editHandle = null;
+    editHostEl = null;
+    render();
+  }
+
+  function createCodeSection(): HTMLElement {
+    const section = doc.createElement("section");
+    section.className = "ms-my-code";
+    const codes = options.managementCodes;
+    const active =
+      sessions.current() === null ? (codes?.current() ?? null) : null;
+
+    if (active !== null) {
+      section.append(paragraph(doc, tr("Using a management code."), "ms-help"));
+      const forget = button(doc, tr("Forget code"));
+      forget.addEventListener("click", () => {
+        void forgetCode(active);
+      });
+      section.append(forget);
+      return section;
+    }
+
+    const input = doc.createElement("input");
+    input.type = "text";
+    input.id = "ms-management-code";
+    input.autocomplete = "off";
+    input.placeholder = "LBDS-XXXXX-XXXXX-XXXXX-XXXXX";
+    input.setAttribute("aria-describedby", "ms-management-code-error");
+
+    const label = doc.createElement("label");
+    label.className = "ms-field";
+    const caption = doc.createElement("span");
+    caption.className = "ms-label";
+    caption.textContent = tr(
+      "Did you submit without an account? Enter your management code",
+    );
+    label.append(caption, input);
+
+    const error = paragraph(doc, codeError, "ms-error");
+    error.id = "ms-management-code-error";
+    error.hidden = codeError === "";
+
+    const use = button(doc, tr("Use code"), "ms-btn primary");
+    use.addEventListener("click", () => {
+      void useCode(input.value);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        void useCode(input.value);
+      }
+    });
+
+    const row = doc.createElement("div");
+    row.className = "ms-actions";
+    row.append(label, use);
+    section.append(row, error);
+    return section;
+  }
+
+  async function useCode(value: string): Promise<void> {
+    const codes = options.managementCodes;
+    if (value.trim() === "") {
+      codeError = tr("Write your management code.");
+      render();
+      return;
+    }
+    codeError = "";
+    await codes?.set(value.trim());
+    void load();
+  }
+
+  async function forgetCode(code: string): Promise<void> {
+    await apiRequest("/my/code/revoke", {
+      method: "POST",
+      managementCode: code,
+      json: {},
+    });
+    await options.managementCodes?.clear();
+    if (disposed) {
+      return;
+    }
+    state = "error";
+    data = null;
+    error = tr("Sign in or enter your code to see your resources.");
+    render();
   }
 
   function createResourcesSection(resources: MyResource[]): HTMLElement {
@@ -404,6 +541,10 @@ export function mountMyView(
     if (disposed) {
       return;
     }
+    withPreservedScroll(host, renderContent);
+  }
+
+  function renderContent(): void {
     host.replaceChildren();
 
     const root = doc.createElement("div");
@@ -422,6 +563,30 @@ export function mountMyView(
     });
     header.append(heading, refresh);
     root.append(header);
+
+    if (editing !== null) {
+      editHostEl ??= doc.createElement("div");
+      root.append(editHostEl);
+      if (editHandle === null) {
+        const target = editing;
+        editHandle = mountEditFicha(ctx, editHostEl, {
+          resource: { id: target.id, type: target.type },
+          auth: {
+            token: sessions.current()?.token ?? null,
+            managementCode: options.managementCodes?.current() ?? null,
+          },
+          onCancel: () => {
+            exitEdit();
+          },
+          onSaved: () => {
+            exitEdit();
+            void load();
+          },
+        });
+      }
+      return;
+    }
+    root.append(createCodeSection());
 
     if (state === "loading") {
       root.append(paragraph(doc, tr("Loading your resources…"), "ms-empty"));
@@ -452,8 +617,14 @@ export function mountMyView(
   }
 
   async function load(): Promise<void> {
-    const session = sessions.current();
-    if (session === null) {
+    const token = sessions.current()?.token ?? null;
+    const code =
+      token === null ? (options.managementCodes?.current() ?? null) : null;
+    if (token === null && code === null) {
+      state = "error";
+      data = null;
+      error = tr("Sign in or enter your code to see your resources.");
+      render();
       return;
     }
     state = "loading";
@@ -461,14 +632,30 @@ export function mountMyView(
     render();
 
     const result = await apiRequest<MyResponse>("/my", {
-      token: session.token,
+      ...managementAuth(token, code),
     });
     if (disposed) {
       return;
     }
     if (!result.ok) {
-      if (result.status === 401) {
+      if (result.status === 401 && token !== null) {
         await sessions.clear();
+        return;
+      }
+      if (result.status === 404 && code !== null) {
+        await apiRequest("/my/code/revoke", {
+          method: "POST",
+          managementCode: code,
+          json: {},
+        });
+        await options.managementCodes?.clear();
+        if (disposed) {
+          return;
+        }
+        state = "error";
+        data = null;
+        error = tr("That management code is not valid.");
+        render();
         return;
       }
       state = "error";
@@ -490,10 +677,15 @@ export function mountMyView(
     },
     dispose(): void {
       disposed = true;
+      editHandle?.dispose();
+      editHandle = null;
       host.classList.remove("lbds-store");
       host.replaceChildren();
     },
-    requestClose(_proceed: () => void): boolean {
+    requestClose(proceed: () => void): boolean {
+      if (editing !== null && editHandle !== null) {
+        return editHandle.requestClose(proceed);
+      }
       return true;
     },
   };

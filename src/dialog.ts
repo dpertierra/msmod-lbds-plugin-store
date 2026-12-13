@@ -22,6 +22,71 @@ export interface SheetUi extends ActionUi {
 
 let sheetSequence = 0;
 
+/**
+ * Runs `draw` (usually a full re-render that replaces the host's children)
+ * and restores the scroll position of the nearest scrollable ancestor
+ * afterwards. Without this, removing a row that held the focus rebuilds
+ * the form and the editor dialog jumps back to the top.
+ */
+export function withPreservedScroll<T>(host: HTMLElement, draw: () => T): T {
+  const scroller = findScroller(host);
+  const top = scroller?.scrollTop ?? 0;
+  const active = host.ownerDocument.activeElement;
+  const activeId =
+    active instanceof HTMLElement && host.contains(active) ? active.id : "";
+  const activeName =
+    activeId === "" && active instanceof HTMLElement
+      ? active.getAttribute("name")
+      : null;
+  const activeValue =
+    active instanceof HTMLInputElement ? active.value : null;
+  const result = draw();
+  restore();
+  return result;
+
+  function restore(): void {
+    // Refocusing the replacement control before touching the scroll is
+    // what keeps the WebView from jumping to the top when the element
+    // that held the focus was rebuilt.
+    if (activeId !== "") {
+      const replacement = host.querySelector<HTMLElement>(`#${activeId}`);
+      replacement?.focus({ preventScroll: true });
+    } else if (activeName !== null && activeValue !== null) {
+      const selector = `[name=${JSON.stringify(activeName)}][value=${JSON.stringify(activeValue)}]`;
+      host.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+    }
+    if (scroller !== null && scroller.isConnected) {
+      scroller.scrollTop = top;
+      const view = scroller.ownerDocument.defaultView;
+      view?.requestAnimationFrame?.(() => {
+        if (scroller.isConnected) {
+          scroller.scrollTop = top;
+        }
+      });
+    }
+  }
+}
+
+function findScroller(host: HTMLElement): HTMLElement | null {
+  const known = host.closest<HTMLElement>(".custom-dialog-body");
+  if (known !== null) {
+    return known;
+  }
+  let element = host.parentElement;
+  while (element !== null) {
+    const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+    if (
+      style !== undefined &&
+      (style.overflowY === "auto" || style.overflowY === "scroll") &&
+      element.scrollHeight > element.clientHeight
+    ) {
+      return element;
+    }
+    element = element.parentElement;
+  }
+  return null;
+}
+
 function blockElement(doc: Document, block: DialogBlock): HTMLElement {
   if (block.kind === "text") {
     const paragraph = doc.createElement("p");

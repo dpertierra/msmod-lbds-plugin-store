@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SESSION_KEY } from "../src/account.js";
 import type { Session } from "../src/account.js";
+import { createManagementCodeStore } from "../src/management-code.js";
 import { mountMyView } from "../src/my-view.js";
 import type { MyResponse } from "../src/my-view.js";
 import { createSessionStore } from "../src/session-store.js";
@@ -50,6 +51,14 @@ function createFake(initialSession: Session | null = SESSION): Fake {
     },
     ui: {
       openUrl: vi.fn(async () => {}),
+      showCustomDialog: vi.fn(
+        (options: { render: (body: HTMLElement) => void }) => {
+          const body = document.createElement("div");
+          document.body.append(body);
+          options.render(body);
+          return { close(): void {} };
+        },
+      ),
     },
     log: { warn(): void {} },
   } as unknown as ModContext;
@@ -255,6 +264,132 @@ describe("mountMyView", () => {
 
     expect(panel.textContent).toContain("Mi plugin");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    view.dispose();
+  });
+
+  it("edits the entry in place and keeps its screenshots", async () => {
+    const fake = createFake();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/catalog") && init?.method === "POST") {
+        return response({ ok: true, issue_url: "https://gitlab.com/i/9" });
+      }
+      if (url.includes("/catalog")) {
+        return response({
+          ok: true,
+          catalog: {
+            schema: 1,
+            type: "plugin",
+            name: "Mi plugin",
+            description: "Un plugin para probar.",
+            tags: [],
+            screenshots: ["docs/capturas/1.png"],
+          },
+          screenshots: [
+            { path: "docs/capturas/1.png", url: "https://example.com/1.png" },
+          ],
+        });
+      }
+      return response(fullResponse());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await fake.sessions.load();
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountMyView(fake.ctx, fake.sessions, panel, {
+      onUploadVersion: vi.fn(),
+    });
+    await settle();
+
+    buttonByText(cardFor(panel, "Mi plugin") as HTMLElement, "Editar ficha")?.click();
+    await settle();
+
+    const name = document.querySelector<HTMLInputElement>("#edit-name");
+    expect(name?.value).toBe("Mi plugin");
+    expect(document.body.textContent).toContain("Tipo: Plugin");
+
+    buttonByText(document.body, "Guardar ficha")?.click();
+    await settle();
+
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        url.includes("/catalog") &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(post).toBeDefined();
+    const data = (post?.[1] as RequestInit).body as FormData;
+    const catalog = JSON.parse(String(data.get("catalog"))) as Record<
+      string,
+      unknown
+    >;
+    expect(catalog["screenshots"]).toEqual(["docs/capturas/1.png"]);
+    expect(data.get("keep_screenshots")).toBe(
+      JSON.stringify(["docs/capturas/1.png"]),
+    );
+    expect(document.body.textContent).toContain(
+      "Ficha enviada. El catálogo se actualizará en unos minutos.",
+    );
+    view.dispose();
+  });
+
+  it("loads the resources with a management code", async () => {
+    const fake = createFake(null);
+    fake.storage.set("lbds-management-code", "LBDS-AAAAA-BBBBB-CCCCC-DDDDD");
+    const codes = createManagementCodeStore(fake.ctx);
+    await codes.load();
+    const fetchMock = vi.fn(async () => response(fullResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountMyView(fake.ctx, fake.sessions, panel, {
+      onUploadVersion: vi.fn(),
+      managementCodes: codes,
+    });
+    await settle();
+
+    expect(panel.textContent).toContain("Usando un código de gestión.");
+    expect(panel.textContent).toContain("Mi plugin");
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect((init.headers as Record<string, string>)["X-Management-Code"]).toBe(
+      "LBDS-AAAAA-BBBBB-CCCCC-DDDDD",
+    );
+    view.dispose();
+  });
+
+  it("links Discord resources to GitLab through the API", async () => {
+    const fake = createFake();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/my/link-gitlab") && init?.method === "POST") {
+        return response({
+          ok: true,
+          issues: ["https://gitlab.com/solicitudes/10"],
+        });
+      }
+      return response(fullResponse());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await fake.sessions.load();
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountMyView(fake.ctx, fake.sessions, panel, {
+      onUploadVersion: vi.fn(),
+    });
+    await settle();
+
+    const link = Array.from(panel.querySelectorAll<HTMLButtonElement>("button")).find(
+      (candidate) => candidate.textContent?.includes("Maintainer"),
+    );
+    link?.click();
+    await settle();
+
+    expect(panel.textContent).toContain(
+      "Listo. En unos minutos serás Maintainer",
+    );
     view.dispose();
   });
 });

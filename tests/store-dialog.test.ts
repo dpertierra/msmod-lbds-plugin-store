@@ -265,6 +265,24 @@ describe("createStoreDialog", () => {
     expect(fake.closeCalls()).toBe(1);
   });
 
+  it("shows a selected option in the status and type filter dropdowns", () => {
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, populatedStore());
+
+    dialog.open();
+
+    const selects = fake
+      .body()
+      ?.querySelectorAll<HTMLSelectElement>(".lbds-filters select");
+    expect(selects).toHaveLength(2);
+    for (const select of selects ?? []) {
+      expect(select.value).toBe("all");
+      expect(select.selectedIndex).toBe(0);
+      expect(select.options[select.selectedIndex]?.textContent).not.toBe("");
+    }
+    dialog.dispose();
+  });
+
   it("opens the dialog again after its render cleanup runs", () => {
     const fake = createFakeContext();
     const dialog = createStoreDialog(fake.ctx, fakeStore());

@@ -1,4 +1,6 @@
 import { tr } from "./i18n.js";
+import { createManagementCodeStore } from "./management-code.js";
+import type { ManagementCodeStore } from "./management-code.js";
 import { mountMyView } from "./my-view.js";
 import { createSessionStore } from "./session-store.js";
 import type { SessionStore } from "./session-store.js";
@@ -38,8 +40,14 @@ export function createStoreDialog(
   ctx: ModContext,
   store: Store,
   sessions: SessionStore = createSessionStore(ctx),
+  codes: ManagementCodeStore = createManagementCodeStore(ctx),
 ): StoreDialog {
   void sessions.load();
+  void codes.load();
+
+  function canOpenMine(): boolean {
+    return sessions.current() !== null || codes.current() !== null;
+  }
 
   let active: StoreTab = "store";
   let mounted = false;
@@ -53,9 +61,7 @@ export function createStoreDialog(
   let sessionExpired = false;
 
   function visibleTabs(): StoreTab[] {
-    return sessions.current() === null
-      ? ["store", "submit"]
-      : ["store", "submit", "mine"];
+    return canOpenMine() ? ["store", "submit", "mine"] : ["store", "submit"];
   }
 
   function updateTabs(): void {
@@ -101,6 +107,7 @@ export function createStoreDialog(
       const options = {
         initialVersionFor: initialVersionFor ?? undefined,
         sessionExpired,
+        managementCodes: codes,
       };
       initialVersionFor = null;
       sessionExpired = false;
@@ -111,15 +118,14 @@ export function createStoreDialog(
           initialVersionFor = resourceId;
           selectTab("submit");
         },
+        managementCodes: codes,
       });
     }
   }
 
   function selectTab(requested: StoreTab): boolean {
     const tab: StoreTab =
-      requested === "mine" && sessions.current() === null
-        ? "submit"
-        : requested;
+      requested === "mine" && !canOpenMine() ? "submit" : requested;
 
     if (tab === active && activeView !== null) {
       updateTabs();
@@ -201,11 +207,20 @@ export function createStoreDialog(
   }
 
   const unsubscribeSessions = sessions.subscribe(() => {
-    const lost = sessions.current() === null;
+    const lost = !canOpenMine();
     const wasMine = active === "mine";
     renderTabs();
     if (lost && wasMine && mounted) {
       sessionExpired = true;
+      selectTab("submit");
+    }
+  });
+
+  const unsubscribeCodes = codes.subscribe(() => {
+    const lost = !canOpenMine();
+    const wasMine = active === "mine";
+    renderTabs();
+    if (lost && wasMine && mounted) {
       selectTab("submit");
     }
   });
@@ -225,9 +240,7 @@ export function createStoreDialog(
 
   function open(requested: StoreTab = "store"): void {
     const tab: StoreTab =
-      requested === "mine" && sessions.current() === null
-        ? "submit"
-        : requested;
+      requested === "mine" && !canOpenMine() ? "submit" : requested;
 
     if (mounted) {
       if (tab !== active) {
@@ -280,6 +293,7 @@ export function createStoreDialog(
 
   function dispose(): void {
     unsubscribeSessions();
+    unsubscribeCodes();
     if (!mounted) {
       return;
     }

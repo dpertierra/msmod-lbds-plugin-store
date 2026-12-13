@@ -45,6 +45,14 @@ describe("ensureStyles", () => {
   });
 });
 
+describe("dropdown affordances", () => {
+  it("marks selects and datalist inputs with a chevron", () => {
+    expect(CSS).toContain(".lbds-filters select");
+    expect(CSS).toContain("input[list]");
+    expect(CSS).toContain("background-image");
+  });
+});
+
 describe("removeStyles", () => {
   it("removes the stylesheet", () => {
     ensureStyles(document);
