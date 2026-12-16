@@ -42,6 +42,7 @@ import {
 } from "./ficha-payload.js";
 import type { SubmissionInput, SubmissionType } from "./ficha-payload.js";
 import { ensureStyles } from "./styles.js";
+import { createTypeIcon } from "./type-icon.js";
 import {
   isSubmitDraftEmpty,
   parseSubmitDraft,
@@ -316,6 +317,7 @@ export function mountSubmitView(
   let draftTimer: ReturnType<typeof setTimeout> | null = null;
   let draftLoadStarted = false;
   let draftRestored = false;
+  let defaultCredits: string | null = null;
 
   let fieldErrors: Record<string, string> = {};
   let summaryMessages: string[] = [];
@@ -403,6 +405,28 @@ export function mountSubmitView(
     return type === "plugin" && version === "1.0";
   }
 
+  function accountDefaultCredit(): string | null {
+    const session = sessions.current();
+    if (session === null) {
+      return null;
+    }
+    const name = session.account.user?.username ?? session.account.discord?.name ?? "";
+    return name === "" ? null : name;
+  }
+
+  function applyDefaultCredits(): boolean {
+    if (fields.credits.trim() !== "") {
+      return false;
+    }
+    const name = accountDefaultCredit();
+    if (name === null) {
+      return false;
+    }
+    fields.credits = name;
+    defaultCredits = name;
+    return true;
+  }
+
   function maybeLoadDraft(): void {
     if (draftLoadStarted || disposed) {
       return;
@@ -413,30 +437,40 @@ export function mountSubmitView(
       try {
         stored = await ctx.storage.get<unknown>(SUBMIT_DRAFT_KEY);
       } catch {
-        return;
+        stored = null;
       }
       if (disposed) {
         return;
       }
       const draft = parseSubmitDraft(stored);
-      if (draft === null) {
+      if (
+        draft !== null &&
+        mode === "new" &&
+        success === null &&
+        draftFieldsEmpty()
+      ) {
+        fields.name = draft.fields.name;
+        fields.description = draft.fields.description;
+        fields.tags = draft.fields.tags;
+        fields.credits = draft.fields.credits;
+        fields.license = draft.fields.license;
+        fields.website = draft.fields.website;
+        fields.url = draft.fields.url;
+        fields.instructions = draft.fields.instructions;
+        type = draft.type;
+        version = draft.mediaVersion;
+        draftRestored = true;
+        applyDefaultCredits();
+        render();
         return;
       }
-      if (mode !== "new" || success !== null || !draftFieldsEmpty()) {
-        return;
+      if (
+        applyDefaultCredits() &&
+        mode === "new" &&
+        success === null
+      ) {
+        render();
       }
-      fields.name = draft.fields.name;
-      fields.description = draft.fields.description;
-      fields.tags = draft.fields.tags;
-      fields.credits = draft.fields.credits;
-      fields.license = draft.fields.license;
-      fields.website = draft.fields.website;
-      fields.url = draft.fields.url;
-      fields.instructions = draft.fields.instructions;
-      type = draft.type;
-      version = draft.mediaVersion;
-      draftRestored = true;
-      render();
     })();
   }
 
@@ -459,6 +493,8 @@ export function mountSubmitView(
     fields.website = "";
     fields.url = "";
     fields.instructions = "";
+    defaultCredits = null;
+    applyDefaultCredits();
     type = "plugin";
     version = "1.0";
     resourceId = "";
@@ -693,6 +729,9 @@ export function mountSubmitView(
       : input(doc, id, field, fields[field]);
     control.addEventListener("input", () => {
       fields[field] = control.value;
+      if (field === "credits" && control.value !== defaultCredits) {
+        defaultCredits = null;
+      }
       dirty = true;
       scheduleDraftSave();
       refreshPreview();
@@ -855,8 +894,12 @@ export function mountSubmitView(
               nameInput.value = fields.name;
             }
           }
-          if (fields.credits.trim() === "") {
+          if (
+            folder.credits.length > 0 &&
+            (fields.credits.trim() === "" || fields.credits === defaultCredits)
+          ) {
             fields.credits = folder.credits.join("\n");
+            defaultCredits = null;
             const creditsInput =
               renderedRoot?.querySelector<HTMLTextAreaElement>("#ms-credits");
             if (creditsInput !== undefined && creditsInput !== null) {
@@ -1711,6 +1754,7 @@ export function mountSubmitView(
     cardHeading.textContent = tr("Card in the catalog");
     const card = doc.createElement("div");
     card.className = "ms-preview-card";
+    card.dataset["type"] = input.type;
     const cover = screenshots[0];
     if (cover !== undefined) {
       const image = doc.createElement("img");
@@ -1732,9 +1776,13 @@ export function mountSubmitView(
     cardName.className = "ms-preview-name";
     cardName.textContent = name;
     const cardType = doc.createElement("p");
-    cardType.className = "ms-help";
-    cardType.textContent = typeLabel;
+    cardType.className = "ms-preview-type";
+    cardType.append(createTypeIcon(doc, input.type), typeLabel);
     const cardDescription = doc.createElement("p");
+    cardDescription.className =
+      input.description.trim() === ""
+        ? "ms-preview-description is-empty"
+        : "ms-preview-description";
     cardDescription.textContent = description;
     card.append(cardName, cardType, cardDescription);
     const tags = parseTags(input.tags);
@@ -1743,16 +1791,20 @@ export function mountSubmitView(
       list.className = "ms-preview-tags";
       for (const tag of tags) {
         const item = doc.createElement("li");
+        item.dataset["tag"] = tag;
         item.textContent = tag;
         list.append(item);
       }
       card.append(list);
     }
     if (versionLabel !== null) {
+      const meta = doc.createElement("p");
+      meta.className = "ms-preview-meta";
       const pill = doc.createElement("span");
-      pill.className = "ms-pill";
+      pill.className = "ms-preview-version";
       pill.textContent = `v${versionLabel}`;
-      card.append(pill);
+      meta.append(pill);
+      card.append(meta);
     }
 
     const pageHeading = doc.createElement("h3");
@@ -2672,6 +2724,10 @@ export function mountSubmitView(
     }
   }
 
+  function isDefaultCreditValue(value: string): boolean {
+    return defaultCredits !== null && value === defaultCredits;
+  }
+
   function isDirty(): boolean {
     if (dirty) {
       return true;
@@ -2680,15 +2736,21 @@ export function mountSubmitView(
       const element = renderedRoot?.querySelector<
         HTMLInputElement | HTMLTextAreaElement
       >(`[data-field="${field}"]`);
-      if (element !== undefined && element !== null && element.value !== "") {
-        return true;
+      if (element === undefined || element === null || element.value === "") {
+        continue;
       }
+      if (field === "credits" && isDefaultCreditValue(element.value)) {
+        continue;
+      }
+      return true;
     }
+    const creditsDirty =
+      fields.credits !== "" && !isDefaultCreditValue(fields.credits);
     return (
       fields.name !== "" ||
       fields.description !== "" ||
       fields.tags !== "" ||
-      fields.credits !== "" ||
+      creditsDirty ||
       fields.license !== "" ||
       fields.website !== "" ||
       includes.length > 0 ||

@@ -543,6 +543,29 @@ describe("mountSubmitView", () => {
     view.dispose();
   });
 
+  it("does not ask to leave when only the default credits were prefilled", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    expect(
+      panel.querySelector<HTMLTextAreaElement>("#ms-credits")?.value,
+    ).toBe("diego");
+    const proceed = vi.fn();
+    expect(view.requestClose(proceed)).toBe(true);
+    expect(fake.ctx.ui.showConfirmDialog).not.toHaveBeenCalled();
+    view.dispose();
+  });
+
   it("asks before leaving with unsaved changes and runs proceed once on confirm", async () => {
     const fake = createFake(SESSION);
     vi.stubGlobal("fetch", vi.fn());
@@ -848,6 +871,26 @@ describe("mountSubmitView", () => {
     const galleryImages = gallery?.querySelectorAll("img") ?? [];
     expect(galleryImages).toHaveLength(1);
     expect(galleryImages[0]?.src).not.toBe(instructionImages[0]?.src);
+    view.dispose();
+  });
+
+  it("prefills credits with the signed-in username", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    expect(
+      panel.querySelector<HTMLTextAreaElement>("#ms-credits")?.value,
+    ).toBe("diego");
     view.dispose();
   });
 

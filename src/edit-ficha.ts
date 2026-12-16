@@ -1,4 +1,8 @@
-import { validateFicha } from "@la-base-de-sky/catalog-core";
+import {
+  parseCredits,
+  parseTags,
+  validateFicha,
+} from "@la-base-de-sky/catalog-core";
 
 import { apiRequest } from "./api.js";
 import { confirmDialog } from "./confirm.js";
@@ -11,6 +15,11 @@ import {
 } from "./ficha-payload.js";
 import type { SubmissionInput, SubmissionType } from "./ficha-payload.js";
 import { tr } from "./i18n.js";
+import {
+  extractImageSources,
+  renderMarkdownPreview,
+} from "./instructions-preview.js";
+import { createTypeIcon } from "./type-icon.js";
 import { managementAuth } from "./management-code.js";
 import { fetchCatalog } from "./store.js";
 import { ensureStyles } from "./styles.js";
@@ -215,6 +224,8 @@ export function mountEditFicha(
   let current: CatalogScreenshot[] = [];
   const kept = new Set<string>();
   let added: NewScreenshot[] = [];
+  let previewOpen = false;
+  let lastAssigned = new Map<NewScreenshot, string>();
   let fieldErrors: Record<string, string> = {};
   let summaryMessages: string[] = [];
 
@@ -225,6 +236,112 @@ export function mountEditFicha(
     return current
       .filter((item) => kept.has(item.path))
       .map((item) => item.path);
+  }
+
+  function screenshotNumber(path: string, fallback: number): number {
+    const match = /(\d+)\.[^./]+$/.exec(path);
+    if (match !== null) {
+      const value = Number(match[1]);
+      if (Number.isInteger(value) && value > 0) {
+        return value;
+      }
+    }
+    return fallback + 1;
+  }
+
+  function assignmentForAdded(): Map<NewScreenshot, string> {
+    const used = new Set<number>();
+    for (const path of keptPaths()) {
+      const match = /^docs\/capturas\/(\d+)\.[^/]+$/.exec(path);
+      if (match !== null) {
+        used.add(Number(match[1]));
+      }
+    }
+    const assigned = new Map<NewScreenshot, string>();
+    for (const item of added) {
+      let number = 1;
+      while (number <= MAX_SCREENSHOTS && used.has(number)) {
+        number += 1;
+      }
+      if (number > MAX_SCREENSHOTS) {
+        break;
+      }
+      used.add(number);
+      assigned.set(
+        item,
+        `docs/capturas/${number}.${screenshotExtension(item.file)}`,
+      );
+    }
+    return assigned;
+  }
+
+  function addedPlaceholderPaths(): string[] {
+    const assigned = assignmentForAdded();
+    return added.flatMap((item) => {
+      const path = assigned.get(item);
+      return path === undefined ? [] : [path];
+    });
+  }
+
+  function instructionsTextarea(): HTMLTextAreaElement | null {
+    return (
+      bodyRoot?.querySelector<HTMLTextAreaElement>("#edit-instructions") ?? null
+    );
+  }
+
+  function syncAddedPaths(): void {
+    const next = assignmentForAdded();
+    const control = instructionsTextarea();
+    let text = control?.value ?? fields.instructions;
+    let changed = false;
+    for (const [item, oldPath] of lastAssigned) {
+      if (!added.includes(item)) {
+        continue;
+      }
+      const newPath = next.get(item);
+      if (newPath === undefined || newPath === oldPath) {
+        continue;
+      }
+      if (text.includes(oldPath)) {
+        text = text.split(oldPath).join(newPath);
+        changed = true;
+      }
+    }
+    lastAssigned = next;
+    if (changed && control !== null) {
+      control.value = text;
+      fields.instructions = text;
+      const counter = bodyRoot?.querySelector<HTMLElement>(
+        "#edit-instructions-counter",
+      );
+      if (counter !== null && counter !== undefined) {
+        counter.textContent = `${text.length}/12000`;
+      }
+      refreshEditPreview();
+    }
+  }
+
+  function insertIntoInstructions(markdown: string): void {
+    const control = instructionsTextarea();
+    if (control === null) {
+      return;
+    }
+    const start = control.selectionStart ?? control.value.length;
+    const end = control.selectionEnd ?? start;
+    const next = control.value.slice(0, start) + markdown + control.value.slice(end);
+    control.value = next;
+    fields.instructions = next;
+    markDirty();
+    const counter = bodyRoot?.querySelector<HTMLElement>(
+      "#edit-instructions-counter",
+    );
+    if (counter !== null && counter !== undefined) {
+      counter.textContent = `${next.length}/12000`;
+    }
+    const caret = Math.min(start + markdown.length, next.length);
+    control.focus({ preventScroll: true });
+    control.setSelectionRange(caret, caret);
+    refreshEditPreview();
   }
 
   function readFields(): SubmissionInput {
@@ -286,6 +403,7 @@ export function mountEditFicha(
           counter.textContent = `${control.value.length}/${limit}`;
         }
       }
+      refreshEditPreview();
     });
     return control;
   }
@@ -377,6 +495,9 @@ export function mountEditFicha(
         toggle.setAttribute("aria-pressed", "false");
       }
       markDirty();
+      syncAddedPaths();
+      refreshInsertRow();
+      refreshEditPreview();
     });
     entry.append(image, name, toggle);
     return entry;
@@ -397,9 +518,13 @@ export function mountEditFicha(
       if (index >= 0) {
         added.splice(index, 1);
       }
+      lastAssigned.delete(item);
       URL.revokeObjectURL(item.url);
       markDirty();
       entry.remove();
+      syncAddedPaths();
+      refreshInsertRow();
+      refreshEditPreview();
       bodyRoot
         ?.querySelector<HTMLElement>("#edit-screenshots")
         ?.focus({ preventScroll: true });
@@ -408,7 +533,7 @@ export function mountEditFicha(
     return entry;
   }
 
-  function addFiles(files: File[]): void {
+  function addFiles(files: File[]): NewScreenshot[] {
     const messages: string[] = [];
     const accepted: NewScreenshot[] = [];
     for (const file of files) {
@@ -444,7 +569,255 @@ export function mountEditFicha(
           list.append(createAddedRow(list.ownerDocument, item));
         }
       }
+      syncAddedPaths();
+      refreshInsertRow();
+      refreshEditPreview();
     }
+    return accepted;
+  }
+
+  function addInstructionImages(files: File[]): void {
+    const accepted = addFiles(files);
+    if (accepted.length === 0) {
+      return;
+    }
+    const assigned = assignmentForAdded();
+    const markdown = accepted
+      .flatMap((item) => {
+        const path = assigned.get(item);
+        if (path === undefined) {
+          return [];
+        }
+        const number = screenshotNumber(path, 0);
+        return [`![${tr("Screenshot")} ${number}](${path})`];
+      })
+      .join("\n");
+    if (markdown !== "") {
+      insertIntoInstructions(markdown);
+    }
+  }
+
+  function buildInsertRow(owner: Document, row: HTMLElement): void {
+    row.replaceChildren();
+    const insertImage = button(owner, tr("Insert image"), "ms-btn");
+    const insertFile = owner.createElement("input");
+    insertFile.type = "file";
+    insertFile.accept = "image/png,image/jpeg,image/gif,image/webp";
+    insertFile.multiple = true;
+    insertFile.hidden = true;
+    insertImage.addEventListener("click", () => {
+      insertFile.click();
+    });
+    insertFile.addEventListener("change", () => {
+      const files = Array.from(insertFile.files ?? []);
+      insertFile.value = "";
+      addInstructionImages(files);
+    });
+    row.append(insertImage, insertFile);
+
+    const assigned = assignmentForAdded();
+    const entries: Array<{ label: string; path: string }> = [];
+    for (const [index, item] of current.entries()) {
+      if (!kept.has(item.path)) {
+        continue;
+      }
+      const number = screenshotNumber(item.path, index);
+      entries.push({
+        label: tr("Insert screenshot {number}", { number }),
+        path: item.path,
+      });
+    }
+    for (const item of added) {
+      const path = assigned.get(item);
+      if (path === undefined) {
+        continue;
+      }
+      const number = screenshotNumber(path, 0);
+      entries.push({
+        label: tr("Insert screenshot {number}", { number }),
+        path,
+      });
+    }
+    if (entries.length === 0) {
+      row.append(
+        paragraph(owner, tr("Paste, drag or choose an image"), "ms-help"),
+      );
+    }
+    for (const entry of entries) {
+      const insert = button(owner, entry.label, "ms-btn");
+      insert.addEventListener("click", () => {
+        const number = screenshotNumber(entry.path, 0);
+        insertIntoInstructions(
+          `![${tr("Screenshot")} ${number}](${entry.path})`,
+        );
+      });
+      row.append(insert);
+    }
+  }
+
+  function refreshInsertRow(): void {
+    const row = bodyRoot?.querySelector<HTMLElement>(
+      "#edit-instructions-insert",
+    );
+    if (row !== null && row !== undefined) {
+      buildInsertRow(row.ownerDocument, row);
+    }
+  }
+
+  function editPreviewElement(
+    owner: Document,
+    input: SubmissionInput,
+  ): HTMLElement {
+    const assigned = assignmentForAdded();
+    const pictures: Array<{ path: string; url: string }> = [];
+    for (const item of current) {
+      if (kept.has(item.path)) {
+        pictures.push({ path: item.path, url: item.url });
+      }
+    }
+    for (const item of added) {
+      const path = assigned.get(item);
+      if (path !== undefined) {
+        pictures.push({ path, url: item.url });
+      }
+    }
+    const urlsByPath = new Map(pictures.map((entry) => [entry.path, entry.url]));
+    const referenced = new Set(extractImageSources(input.instructions));
+    const gallery = pictures.filter((entry) => !referenced.has(entry.path));
+    const name = input.name.trim() === "" ? tr("Your resource") : input.name.trim();
+    const description =
+      input.description.trim() === ""
+        ? tr("No description yet.")
+        : input.description.trim();
+    const typeLabel = typeOptionLabel(input.type);
+
+    const wrapper = owner.createElement("div");
+    wrapper.className = "ms-preview";
+
+    const cardHeading = owner.createElement("h3");
+    cardHeading.textContent = tr("Card in the catalog");
+    const card = owner.createElement("div");
+    card.className = "ms-preview-card";
+    card.dataset["type"] = input.type;
+    const cover = pictures[0];
+    if (cover !== undefined) {
+      const image = owner.createElement("img");
+      image.src = cover.url;
+      image.alt = "";
+      image.className = "ms-preview-cover";
+      card.append(image);
+    } else {
+      const placeholder = owner.createElement("div");
+      placeholder.className = "ms-preview-cover-placeholder";
+      const placeholderType = owner.createElement("span");
+      placeholderType.textContent = typeLabel;
+      const placeholderName = owner.createElement("strong");
+      placeholderName.textContent = name;
+      placeholder.append(placeholderType, placeholderName);
+      card.append(placeholder);
+    }
+    const cardName = owner.createElement("p");
+    cardName.className = "ms-preview-name";
+    cardName.textContent = name;
+    const cardType = owner.createElement("p");
+    cardType.className = "ms-preview-type";
+    cardType.append(createTypeIcon(owner, input.type), typeLabel);
+    const cardDescription = owner.createElement("p");
+    cardDescription.className =
+      input.description.trim() === ""
+        ? "ms-preview-description is-empty"
+        : "ms-preview-description";
+    cardDescription.textContent = description;
+    card.append(cardName, cardType, cardDescription);
+    const tags = parseTags(input.tags);
+    if (tags.length > 0) {
+      const list = owner.createElement("ul");
+      list.className = "ms-preview-tags";
+      for (const tag of tags) {
+        const item = owner.createElement("li");
+        item.dataset["tag"] = tag;
+        item.textContent = tag;
+        list.append(item);
+      }
+      card.append(list);
+    }
+
+    const pageHeading = owner.createElement("h3");
+    pageHeading.textContent = tr("Resource page");
+    const page = owner.createElement("div");
+    page.className = "ms-preview-page";
+    const pageName = owner.createElement("h4");
+    pageName.textContent = name;
+    const pageMeta = owner.createElement("p");
+    pageMeta.className = "ms-help";
+    pageMeta.textContent = typeLabel;
+    const pageDescription = owner.createElement("p");
+    pageDescription.textContent = description;
+    page.append(pageName, pageMeta, pageDescription);
+
+    if (gallery.length > 0) {
+      const galleryBox = owner.createElement("div");
+      galleryBox.className = "ms-preview-gallery";
+      gallery.forEach((entry, index) => {
+        const image = owner.createElement("img");
+        image.src = entry.url;
+        image.alt = tr("Screenshot {number} of {name}", {
+          number: index + 1,
+          name,
+        });
+        image.loading = "lazy";
+        galleryBox.append(image);
+      });
+      page.append(galleryBox);
+    }
+
+    if (input.instructions.trim() !== "") {
+      const heading = owner.createElement("h4");
+      heading.textContent = tr("Instructions");
+      const body = owner.createElement("div");
+      body.className = "ms-preview-instructions";
+      renderMarkdownPreview(owner, body, input.instructions, (source) =>
+        urlsByPath.get(source) ?? null,
+      );
+      page.append(heading, body);
+    }
+
+    const credits = parseCredits(input.credits);
+    if (credits.length > 0) {
+      const heading = owner.createElement("h4");
+      heading.textContent = tr("Credits");
+      const body = owner.createElement("p");
+      body.textContent = credits.join(", ");
+      page.append(heading, body);
+    }
+
+    if (input.license.trim() !== "") {
+      const license = owner.createElement("p");
+      license.className = "ms-help";
+      license.textContent = tr("License: {license}", {
+        license: input.license.trim(),
+      });
+      page.append(license);
+    }
+
+    wrapper.append(cardHeading, card, pageHeading, page);
+    return wrapper;
+  }
+
+  function refreshEditPreview(): void {
+    const container = bodyRoot?.querySelector<HTMLElement>(
+      "#edit-preview-container",
+    );
+    if (container === null || container === undefined) {
+      return;
+    }
+    container.hidden = !previewOpen;
+    if (!previewOpen) {
+      return;
+    }
+    container.replaceChildren(
+      editPreviewElement(container.ownerDocument, readFields()),
+    );
   }
 
   function renderScreenshots(owner: Document, container: HTMLElement): void {
@@ -636,12 +1009,17 @@ export function mountEditFicha(
       "ms-help",
     );
     instructionsCounter.id = "edit-instructions-counter";
+    const insertRow = owner.createElement("div");
+    insertRow.className = "ms-actions ms-instructions-insert";
+    insertRow.id = "edit-instructions-insert";
+    buildInsertRow(owner, insertRow);
     form.append(
       setting(owner, tr("Instructions"), instructions, {
         id: "edit-instructions-help",
         text: tr("Optional Markdown. You can insert the screenshots you upload."),
       }, "instructions"),
       instructionsCounter,
+      insertRow,
     );
 
     const tags = textControl(owner, "edit-tags", "tags");
@@ -725,12 +1103,36 @@ export function mountEditFicha(
     renderScreenshots(owner, captures);
     form.append(captures);
 
+    const previewContainer = owner.createElement("div");
+    previewContainer.id = "edit-preview-container";
+    previewContainer.className = "ms-preview-container";
+    previewContainer.hidden = !previewOpen;
+    form.append(previewContainer);
+
     const actions = owner.createElement("div");
     actions.className = "ms-actions";
     const cancel = button(owner, tr("Cancel"));
     cancel.disabled = sending;
     cancel.addEventListener("click", () => {
       void requestClose();
+    });
+    const previewButton = button(
+      owner,
+      previewOpen ? tr("Hide preview") : tr("Show preview"),
+      "ms-btn",
+    );
+    previewButton.disabled = sending;
+    previewButton.setAttribute("aria-pressed", String(previewOpen));
+    previewButton.addEventListener("click", () => {
+      previewOpen = !previewOpen;
+      previewButton.textContent = previewOpen
+        ? tr("Hide preview")
+        : tr("Show preview");
+      previewButton.setAttribute("aria-pressed", String(previewOpen));
+      refreshEditPreview();
+      if (previewOpen) {
+        previewContainer.scrollIntoView?.({ block: "start" });
+      }
     });
     const saveButton = button(
       owner,
@@ -741,11 +1143,12 @@ export function mountEditFicha(
     saveButton.addEventListener("click", () => {
       void save();
     });
-    actions.append(cancel, saveButton);
+    actions.append(cancel, previewButton, saveButton);
     form.append(actions);
 
     root.append(form);
     paintErrors();
+    refreshEditPreview();
     if (sending) {
       for (const control of form.querySelectorAll(
         "input, textarea, button",
@@ -802,15 +1205,7 @@ export function mountEditFicha(
 
     const kept = keptPaths();
     const placeholders =
-      fichaType === "external"
-        ? kept
-        : [
-            ...kept,
-            ...added.map(
-              (item, index) =>
-                `docs/capturas/${kept.length + index + 1}.${screenshotExtension(item.file)}`,
-            ),
-          ];
+      fichaType === "external" ? kept : [...kept, ...addedPlaceholderPaths()];
     const payload = submissionPayload(input);
     const ficha = { schema: 1, ...payload, screenshots: placeholders };
 
@@ -855,15 +1250,7 @@ export function mountEditFicha(
       schema: 1,
       ...payload,
       screenshots:
-        fichaType === "external"
-          ? kept
-          : [
-              ...kept,
-              ...added.map(
-                (item, index) =>
-                  `docs/capturas/${kept.length + index + 1}.${screenshotExtension(item.file)}`,
-              ),
-            ],
+        fichaType === "external" ? kept : [...kept, ...addedPlaceholderPaths()],
     };
     delete validationFicha["instructions"];
     const errors = validateFicha(validationFicha);
@@ -902,6 +1289,7 @@ export function mountEditFicha(
     fields.website = asString(ficha?.["website"]);
     fields.url = asString(ficha?.["url"]);
     fields.instructions = asString(ficha?.["instructions"]);
+    lastAssigned = new Map();
     const type = ficha?.["type"];
     if (
       type === "plugin" ||

@@ -973,32 +973,133 @@ export const CSS = `
   color: var(--text-primary);
 }
 
+.ms-preview-card {
+  --ms-preview-title: #7ab8e8;
+  --ms-preview-type: #7ab8e8;
+  --ms-preview-combat: #ff8a80;
+  --ms-preview-interface: #7ab8e8;
+  --ms-preview-world: #81c784;
+  --ms-preview-creative: #b39ddb;
+  --ms-preview-progress: #ffb74d;
+  --ms-preview-utility: #4db6ac;
+  align-self: center;
+  width: 100%;
+  max-width: 20rem;
+  box-sizing: border-box;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 8px;
+}
+
+:root[data-theme="light"] .ms-preview-card {
+  --ms-preview-title: #2c5f8a;
+  --ms-preview-type: #2c5f8a;
+  --ms-preview-combat: #b23a2e;
+  --ms-preview-interface: #2c5f8a;
+  --ms-preview-world: #2e7d32;
+  --ms-preview-creative: #6a3fa0;
+  --ms-preview-progress: #8a5a00;
+  --ms-preview-utility: #00695c;
+}
+
+.ms-preview-card[data-type="graphics"] {
+  --ms-preview-type: #ffa726;
+}
+
+:root[data-theme="light"] .ms-preview-card[data-type="graphics"] {
+  --ms-preview-type: #8a5a00;
+}
+
+.ms-preview-card[data-type="audio"] {
+  --ms-preview-type: #b39ddb;
+}
+
+:root[data-theme="light"] .ms-preview-card[data-type="audio"] {
+  --ms-preview-type: #6a3fa0;
+}
+
+.ms-preview-card[data-type="external"] {
+  --ms-preview-type: #a0a8b4;
+}
+
+:root[data-theme="light"] .ms-preview-card[data-type="external"] {
+  --ms-preview-type: #555555;
+}
+
 .ms-preview-card p,
 .ms-preview-page p {
   margin: 0;
 }
 
 .ms-preview-cover {
+  display: block;
   width: 100%;
-  max-height: 220px;
-  border-radius: 4px;
-  object-fit: cover;
+  aspect-ratio: 4 / 3;
+  max-height: none;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  object-fit: contain;
 }
 
 .ms-preview-cover-placeholder {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 4px;
-  padding: 24px 12px;
-  border-radius: 4px;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  text-align: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--ms-preview-type);
+  color: var(--bg-primary);
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .ms-preview-name {
-  font-size: 15px;
-  font-weight: 600;
+  margin: 0;
+  color: var(--ms-preview-title);
+  font-family: "Trebuchet MS", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.ms-preview-type {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ms-preview-type);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ms-preview-type-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.ms-preview-description {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ms-preview-description.is-empty {
+  color: var(--text-secondary);
+  font-style: italic;
 }
 
 .ms-preview-tags {
@@ -1008,6 +1109,65 @@ export const CSS = `
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.ms-preview-tags li {
+  --ms-tag: var(--ms-preview-title);
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--ms-tag) 38%, var(--border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ms-tag) 14%, var(--bg-secondary));
+  color: var(--ms-tag);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ms-preview-tags li[data-tag="combate"],
+.ms-preview-tags li[data-tag="entrenadores"] {
+  --ms-tag: var(--ms-preview-combat);
+}
+
+.ms-preview-tags li[data-tag="interfaz"],
+.ms-preview-tags li[data-tag="menu"],
+.ms-preview-tags li[data-tag="utilidad"],
+.ms-preview-tags li[data-tag="herramientas"],
+.ms-preview-tags li[data-tag="editor"] {
+  --ms-tag: var(--ms-preview-interface);
+}
+
+.ms-preview-tags li[data-tag="campo"],
+.ms-preview-tags li[data-tag="mapas"],
+.ms-preview-tags li[data-tag="guardado"],
+.ms-preview-tags li[data-tag="actualizaciones"] {
+  --ms-tag: var(--ms-preview-world);
+}
+
+.ms-preview-tags li[data-tag="graficos"],
+.ms-preview-tags li[data-tag="sprites"],
+.ms-preview-tags li[data-tag="tiles"],
+.ms-preview-tags li[data-tag="audio"] {
+  --ms-tag: var(--ms-preview-creative);
+}
+
+.ms-preview-tags li[data-tag="progresion"],
+.ms-preview-tags li[data-tag="objetos"],
+.ms-preview-tags li[data-tag="datos"] {
+  --ms-tag: var(--ms-preview-progress);
+}
+
+.ms-preview-tags li[data-tag="eventos"],
+.ms-preview-tags li[data-tag="android"] {
+  --ms-tag: var(--ms-preview-utility);
+}
+
+.ms-preview-meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.ms-preview-version {
+  font-weight: 600;
 }
 
 .ms-preview-gallery {

@@ -7,6 +7,7 @@ import type { SessionStore } from "./session-store.js";
 import { mountStoreView } from "./store-view.js";
 import { mountSubmitView } from "./submit-view.js";
 import type { Store } from "./store.js";
+import { installTextUndo } from "./text-undo.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 export type StoreTab = "store" | "submit" | "mine";
@@ -53,6 +54,7 @@ export function createStoreDialog(
   let mounted = false;
   let closeHandle: { close(): void } | null = null;
   let root: HTMLElement | null = null;
+  let removeTextUndo: (() => void) | null = null;
   let panelHost: HTMLElement | null = null;
   let activeView: ActiveView | null = null;
   let tablist: HTMLElement | null = null;
@@ -230,6 +232,8 @@ export function createStoreDialog(
     activeView = null;
     panelHost?.remove();
     panelHost = null;
+    removeTextUndo?.();
+    removeTextUndo = null;
     root?.remove();
     root = null;
     tablist = null;
@@ -260,6 +264,7 @@ export function createStoreDialog(
         root = doc.createElement("div");
         root.className = "lbds-store-dialog";
         body.replaceChildren(root);
+        removeTextUndo = installTextUndo(root);
         root.append(buildTabs(doc));
         selectTab(active);
         return () => {

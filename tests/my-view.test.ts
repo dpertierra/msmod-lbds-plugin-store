@@ -332,6 +332,68 @@ describe("mountMyView", () => {
     view.dispose();
   });
 
+  it("inserts existing screenshots into instructions and shows the preview", async () => {
+    const fake = createFake();
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/catalog")) {
+        return response({
+          ok: true,
+          catalog: {
+            schema: 1,
+            type: "plugin",
+            name: "Mi plugin",
+            description: "Un plugin para probar.",
+            tags: ["combate"],
+            screenshots: ["docs/capturas/1.png"],
+          },
+          screenshots: [
+            { path: "docs/capturas/1.png", url: "https://example.com/1.png" },
+          ],
+        });
+      }
+      return response(fullResponse());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await fake.sessions.load();
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountMyView(fake.ctx, fake.sessions, panel, {
+      onUploadVersion: vi.fn(),
+    });
+    await settle();
+    buttonByText(
+      cardFor(panel, "Mi plugin") as HTMLElement,
+      "Editar ficha",
+    )?.click();
+    await settle();
+
+    const instructions = document.querySelector<HTMLTextAreaElement>(
+      "#edit-instructions",
+    );
+    expect(instructions).not.toBeNull();
+    const insert = buttonByText(panel, "Insertar captura 1");
+    expect(insert).toBeDefined();
+    insert?.click();
+    expect(instructions?.value).toBe(
+      "![Captura 1](docs/capturas/1.png)",
+    );
+
+    const preview = buttonByText(panel, "Ver preview");
+    expect(preview).toBeDefined();
+    preview?.click();
+    const container = panel.querySelector<HTMLElement>(
+      "#edit-preview-container",
+    );
+    expect(container?.hidden).toBe(false);
+    expect(container?.querySelector(".ms-preview")).not.toBeNull();
+    const previewImage = container?.querySelector<HTMLImageElement>(
+      ".ms-preview-instructions img",
+    );
+    expect(previewImage?.getAttribute("src")).toBe("https://example.com/1.png");
+    view.dispose();
+  });
+
   it("loads the resources with a management code", async () => {
     const fake = createFake(null);
     fake.storage.set("lbds-management-code", "LBDS-AAAAA-BBBBB-CCCCC-DDDDD");
