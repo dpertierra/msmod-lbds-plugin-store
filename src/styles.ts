@@ -457,6 +457,19 @@ export const CSS = `
   border-color: var(--danger, #d9534f);
 }
 
+.ms-draft-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-draft-notice p {
+  flex: 1;
+  min-width: 160px;
+  margin: 0;
+}
+
 .ms-actions {
   display: flex;
   flex-wrap: wrap;
@@ -647,8 +660,104 @@ export const CSS = `
 }
 
 .ms-preview-instructions {
-  white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   overflow-wrap: anywhere;
+}
+
+.ms-preview-page .ms-preview-instructions p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ms-preview-instructions h4,
+.ms-preview-instructions h5,
+.ms-preview-instructions h6 {
+  margin: 8px 0 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ms-preview-instructions > :first-child {
+  margin-top: 0;
+}
+
+.ms-preview-instructions h4 {
+  font-size: 14px;
+}
+
+.ms-preview-instructions h5 {
+  font-size: 13px;
+}
+
+.ms-preview-instructions h6 {
+  color: var(--text-secondary);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ms-preview-instructions ul,
+.ms-preview-instructions ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.ms-preview-instructions li {
+  margin: 2px 0;
+  line-height: 1.5;
+}
+
+.ms-preview-instructions code {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.ms-preview-instructions pre {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+  overflow: auto;
+}
+
+.ms-preview-instructions pre code {
+  padding: 0;
+  border: none;
+  background: transparent;
+  white-space: pre;
+}
+
+.ms-preview-instructions blockquote {
+  margin: 0;
+  padding: 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.ms-preview-instructions blockquote p {
+  margin: 0;
+}
+
+.ms-preview-instructions a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.ms-preview-instructions img {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 
 .ms-preview-page h4 {

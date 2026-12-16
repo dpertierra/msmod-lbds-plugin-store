@@ -23,6 +23,11 @@ import type {
 } from "./account.js";
 import { apiRequest } from "./api.js";
 import { tr } from "./i18n.js";
+import {
+  extractImageSources,
+  normalizeImageSource,
+  renderMarkdownPreview,
+} from "./instructions-preview.js";
 import { createManagementCodeStore, managementAuth } from "./management-code.js";
 import type { ManagementCodeStore } from "./management-code.js";
 import { toProjectPath } from "./project-paths.js";
@@ -37,6 +42,12 @@ import {
 } from "./ficha-payload.js";
 import type { SubmissionInput, SubmissionType } from "./ficha-payload.js";
 import { ensureStyles } from "./styles.js";
+import {
+  isSubmitDraftEmpty,
+  parseSubmitDraft,
+  SUBMIT_DRAFT_KEY,
+} from "./submit-draft.js";
+import type { SubmitDraft } from "./submit-draft.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 const MAX_SCREENSHOTS = 8;
@@ -302,6 +313,9 @@ export function mountSubmitView(
   let pendingProceed: (() => void) | null = null;
   let disposed = false;
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  let draftTimer: ReturnType<typeof setTimeout> | null = null;
+  let draftLoadStarted = false;
+  let draftRestored = false;
 
   let fieldErrors: Record<string, string> = {};
   let summaryMessages: string[] = [];
@@ -329,7 +343,114 @@ export function mountSubmitView(
     zipBytes = null;
   }
 
+  function cancelDraftTimer(): void {
+    if (draftTimer !== null) {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+    }
+  }
+
+  function currentDraft(): SubmitDraft {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      type,
+      mediaVersion: version,
+      fields: { ...fields },
+    };
+  }
+
+  function writeDraft(): void {
+    if (disposed || sent || success !== null) {
+      return;
+    }
+    if (ticket === null && sessions.current() === null) {
+      return;
+    }
+    const draft = currentDraft();
+    if (isSubmitDraftEmpty(draft)) {
+      void ctx.storage.delete(SUBMIT_DRAFT_KEY).catch(() => {});
+      return;
+    }
+    void ctx.storage.set(SUBMIT_DRAFT_KEY, draft).catch(() => {});
+  }
+
+  function scheduleDraftSave(): void {
+    if (disposed || sent || success !== null || mode !== "new") {
+      return;
+    }
+    cancelDraftTimer();
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      writeDraft();
+    }, 400);
+  }
+
+  function flushDraft(): void {
+    if (draftTimer === null) {
+      return;
+    }
+    cancelDraftTimer();
+    writeDraft();
+  }
+
+  function draftFieldsEmpty(): boolean {
+    for (const value of Object.values(fields)) {
+      if (value !== "") {
+        return false;
+      }
+    }
+    return type === "plugin" && version === "1.0";
+  }
+
+  function maybeLoadDraft(): void {
+    if (draftLoadStarted || disposed) {
+      return;
+    }
+    draftLoadStarted = true;
+    void (async () => {
+      let stored: unknown;
+      try {
+        stored = await ctx.storage.get<unknown>(SUBMIT_DRAFT_KEY);
+      } catch {
+        return;
+      }
+      if (disposed) {
+        return;
+      }
+      const draft = parseSubmitDraft(stored);
+      if (draft === null) {
+        return;
+      }
+      if (mode !== "new" || success !== null || !draftFieldsEmpty()) {
+        return;
+      }
+      fields.name = draft.fields.name;
+      fields.description = draft.fields.description;
+      fields.tags = draft.fields.tags;
+      fields.credits = draft.fields.credits;
+      fields.license = draft.fields.license;
+      fields.website = draft.fields.website;
+      fields.url = draft.fields.url;
+      fields.instructions = draft.fields.instructions;
+      type = draft.type;
+      version = draft.mediaVersion;
+      draftRestored = true;
+      render();
+    })();
+  }
+
+  function discardDraft(): void {
+    cancelDraftTimer();
+    draftRestored = false;
+    resetForm();
+    void ctx.storage.delete(SUBMIT_DRAFT_KEY).catch(() => {});
+    render();
+  }
+
   function resetForm(): void {
+    cancelDraftTimer();
+    draftRestored = false;
     fields.name = "";
     fields.description = "";
     fields.tags = "";
@@ -573,6 +694,7 @@ export function mountSubmitView(
     control.addEventListener("input", () => {
       fields[field] = control.value;
       dirty = true;
+      scheduleDraftSave();
       refreshPreview();
       const counterId =
         field === "description"
@@ -741,6 +863,7 @@ export function mountSubmitView(
               creditsInput.value = fields.credits;
             }
           }
+          scheduleDraftSave();
         }
         if (added) {
           appendPathRow(pluginFolderDir);
@@ -905,6 +1028,7 @@ export function mountSubmitView(
     const change = (): void => {
       version = control.value;
       dirty = true;
+      scheduleDraftSave();
       refreshPreview();
     };
     control.addEventListener("input", change);
@@ -1026,6 +1150,7 @@ export function mountSubmitView(
     fields.instructions = next;
     area.value = next;
     dirty = true;
+    scheduleDraftSave();
     const caret = Math.min(start + markdown.length, next.length);
     area.focus({ preventScroll: true });
     area.selectionStart = caret;
@@ -1167,6 +1292,31 @@ export function mountSubmitView(
   }
 
   function renderNewForm(doc: Document, container: HTMLElement): void {
+    if (draftRestored) {
+      const notice = doc.createElement("div");
+      notice.className = "ms-notice ms-draft-notice";
+      notice.setAttribute("role", "status");
+      const message = paragraph(
+        doc,
+        tr(
+          "A saved draft has been restored. Images and the ZIP are not saved.",
+        ),
+      );
+      const discard = button(doc, tr("Discard draft"), "ms-btn secondary");
+      discard.addEventListener("click", discardDraft);
+      notice.append(message, discard);
+      container.append(notice);
+    }
+    container.append(
+      paragraph(
+        doc,
+        tr(
+          "What you write is saved as a draft automatically. Images and the ZIP are not saved.",
+        ),
+        "ms-help ms-draft-help",
+      ),
+    );
+
     const typeSection = doc.createElement("fieldset");
     typeSection.className = "ms-submit-section";
     const legend = doc.createElement("legend");
@@ -1191,6 +1341,7 @@ export function mountSubmitView(
       radio.addEventListener("change", () => {
         type = option.value;
         dirty = true;
+        scheduleDraftSave();
         render();
       });
       const text = doc.createElement("span");
@@ -1518,6 +1669,7 @@ export function mountSubmitView(
     form.append(renderSubmitButton(doc, "new"));
     body.append(form);
     refreshPreview();
+    maybeLoadDraft();
   }
 
   function previewVersion(input: SubmissionInput): string | null {
@@ -1617,10 +1769,28 @@ export function mountSubmitView(
     pageDescription.textContent = description;
     page.append(pageName, pageMeta, pageDescription);
 
-    if (screenshots.length > 0) {
+    const captures = new Map<string, string>();
+    screenshots.forEach((item, index) => {
+      captures.set(
+        `docs/capturas/${index + 1}.${screenshotExtension(item.file)}`,
+        item.url,
+      );
+    });
+    const referenced = new Set(
+      extractImageSources(input.instructions).map(normalizeImageSource),
+    );
+
+    const galleryItems = screenshots
+      .map((item, index) => ({
+        item,
+        index,
+        path: `docs/capturas/${index + 1}.${screenshotExtension(item.file)}`,
+      }))
+      .filter(({ path }) => !referenced.has(path));
+    if (galleryItems.length > 0) {
       const gallery = doc.createElement("div");
       gallery.className = "ms-preview-gallery";
-      screenshots.forEach((item, index) => {
+      for (const { item, index } of galleryItems) {
         const image = doc.createElement("img");
         image.src = item.url;
         image.alt = tr("Screenshot {number} of {name}", {
@@ -1629,16 +1799,21 @@ export function mountSubmitView(
         });
         image.loading = "lazy";
         gallery.append(image);
-      });
+      }
       page.append(gallery);
     }
 
     if (input.instructions.trim() !== "") {
       const heading = doc.createElement("h4");
       heading.textContent = tr("Instructions");
-      const body = doc.createElement("p");
+      const body = doc.createElement("div");
       body.className = "ms-preview-instructions";
-      body.textContent = input.instructions;
+      renderMarkdownPreview(
+        doc,
+        body,
+        input.instructions,
+        (source) => captures.get(normalizeImageSource(source)) ?? null,
+      );
       page.append(heading, body);
     }
 
@@ -2293,12 +2468,15 @@ export function mountSubmitView(
     if (code !== null) {
       void codes.set(code);
     }
+    cancelDraftTimer();
+    draftRestored = false;
     sent = true;
     success = {
       issueUrl,
       version: false,
       code,
     };
+    void ctx.storage.delete(SUBMIT_DRAFT_KEY).catch(() => {});
     render();
   }
 
@@ -2527,16 +2705,19 @@ export function mountSubmitView(
   function confirmDiscard(): void {
     void ctx.ui
       .showConfirmDialog({
-        title: tr("Discard the submission"),
-        message: tr("If you leave, what you have filled in will be lost."),
+        title: tr("Leave the submission"),
+        message: tr(
+          "If you leave, the text you have written is saved as a draft. Images and the ZIP are not saved.",
+        ),
         confirmLabel: tr("Keep editing"),
-        cancelLabel: tr("Discard"),
+        cancelLabel: tr("Leave"),
       })
       .then((keepEditing) => {
         confirming = false;
         const run = pendingProceed;
         pendingProceed = null;
         if (!keepEditing && !disposed) {
+          flushDraft();
           run?.();
         }
       })
@@ -2576,6 +2757,8 @@ export function mountSubmitView(
       render();
     },
     dispose(): void {
+      flushDraft();
+      cancelDraftTimer();
       disposed = true;
       pendingProceed = null;
       unsubscribe();
@@ -2597,6 +2780,7 @@ export function mountSubmitView(
         return false;
       }
       if (sent || !isDirty()) {
+        flushDraft();
         return true;
       }
       pendingProceed = proceed;

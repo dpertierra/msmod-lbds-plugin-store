@@ -5,8 +5,11 @@ export const ES: Record<string, string> = {
   '"{name}": it is larger than 5 MB.': '"{name}": pesa más de 5 MB.',
   '"{name}": only PNG, JPEG, GIF or WebP images are accepted.':
     '"{name}": solo se aceptan imágenes PNG, JPEG, GIF o WebP.',
+  "[Image not available: {alt}]": "[Imagen no disponible: {alt}]",
   "1 resource": "1 recurso",
   "A new resource": "Un recurso nuevo",
+  "A saved draft has been restored. Images and the ZIP are not saved.":
+    "Se ha recuperado un borrador guardado. Las imágenes y el ZIP no se guardan.",
   "A new version of one of your resources":
     "Una versión nueva de un recurso tuyo",
   "Add at least one folder or file.":
@@ -42,6 +45,7 @@ export const ES: Record<string, string> = {
   "Did you submit without an account? Enter your management code":
     "¿Lo enviaste sin cuenta? Escribe tu código de gestión",
   "Discard": "Descartar",
+  "Discard draft": "Descartar borrador",
   "Done. In a few minutes you will be a Maintainer; you will get a private Discord message when it is done.":
     "Listo. En unos minutos serás Maintainer; te llegará un mensaje privado por Discord cuando esté hecho.",
   "Discard the submission": "Descartar el envío",
@@ -60,6 +64,8 @@ export const ES: Record<string, string> = {
   "Graphics": "Gráficos",
   "If you leave, what you have filled in will be lost.":
     "Si sales, se pierde lo que has rellenado.",
+  "If you leave, the text you have written is saved as a draft. Images and the ZIP are not saved.":
+    "Si sales, el texto que has escrito se guarda como borrador. Las imágenes y el ZIP no se guardan.",
   "HTTPS address of the external tool.":
     "Dirección https de la herramienta externa.",
   "Insert image": "Insertar imagen",
@@ -71,6 +77,8 @@ export const ES: Record<string, string> = {
   "Keep at least one screenshot: the first one will be the cover.":
     "Conserva al menos una captura: la primera será la portada.",
   "Keep editing": "Seguir editando",
+  "Leave": "Salir",
+  "Leave the submission": "Salir del envío",
   "Keep or upload at least one screenshot: the first one will be the cover.":
     "Conserva o sube al menos una captura: la primera será la portada.",
   "Keep it somewhere safe: it is the only way to manage your resource without an account and we will not show it again.":
@@ -212,6 +220,8 @@ export const ES: Record<string, string> = {
   "Warnings:": "Avisos:",
   "Website": "Web",
   "What do you want to submit?": "¿Qué quieres enviar?",
+  "What you write is saved as a draft automatically. Images and the ZIP are not saved.":
+    "Lo que escribes se guarda como borrador automáticamente. Las imágenes y el ZIP no se guardan.",
   "With update": "Con actualización",
   "Write the tool URL.": "Escribe la URL de la herramienta.",
   "Write the version.": "Escribe la versión.",

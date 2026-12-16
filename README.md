@@ -10,7 +10,7 @@ El mod sigue el idioma del editor: se muestra en español si el editor está en 
 - Muestra el estado de cada recurso en tu proyecto: no instalado, instalado, instalado a mano o con actualización disponible.
 - Instala, actualiza, reinstala, repara y desinstala desde el propio diálogo.
 - En **Mis recursos** puedes editar la ficha de tus recursos sin salir del editor (nombre, descripción, instrucciones, etiquetas, créditos, licencia, web, URL de herramienta externa y capturas que conservar o subir), subir una versión nueva y vincular a GitLab los recursos enviados con Discord.
-- La pestaña **Enviar** acepta los tres tipos de la web (plugin, gráficos, audio y herramienta externa), con instrucciones en Markdown (puedes pegar o arrastrar imágenes, que se insertan como `docs/capturas/N.ext`), y botón **Vista previa** antes de enviar.
+- La pestaña **Enviar** acepta los tres tipos de la web (plugin, gráficos, audio y herramienta externa), con instrucciones en Markdown (puedes pegar o arrastrar imágenes, que se insertan como `docs/capturas/N.ext`), y botón **Vista previa** antes de enviar. La vista previa renderiza el Markdown y separa las imágenes de las instrucciones de las capturas; mientras escribes se guarda un borrador automático de los textos (las imágenes y el ZIP no se guardan).
 - Si enviaste sin cuenta, el código de gestión se guarda en el editor y sirve para entrar en **Mis recursos** (escribe **Usar código**); con solo el código, guardar cambios puede pedir la verificación de la web.
 - Si una operación toca plugins, ofrece abrir el juego en modo debug para que se compilen.
 - Al arrancar el editor avisa, una sola vez por proyecto, de cuántas actualizaciones hay pendientes. El aviso lleva un botón **Ver** que abre la tienda.

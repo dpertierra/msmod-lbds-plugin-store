@@ -569,9 +569,12 @@ describe("mountSubmitView", () => {
     const confirm = (fake.ctx.ui.showConfirmDialog as unknown as {
       mock: { calls: unknown[][] };
     }).mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(confirm["title"]).toBe("Descartar el envío");
+    expect(confirm["title"]).toBe("Salir del envío");
+    expect(confirm["message"]).toBe(
+      "Si sales, el texto que has escrito se guarda como borrador. Las imágenes y el ZIP no se guardan.",
+    );
     expect(confirm["confirmLabel"]).toBe("Seguir editando");
-    expect(confirm["cancelLabel"]).toBe("Descartar");
+    expect(confirm["cancelLabel"]).toBe("Salir");
 
     await settle();
     expect(proceed).toHaveBeenCalledTimes(1);
@@ -808,5 +811,170 @@ describe("mountSubmitView", () => {
     ).toBe(true);
     expect(buttonByText(panel, "Ver preview")).toBeDefined();
     view.dispose();
+  });
+
+  it("renders inserted screenshots in the preview instructions and leaves the rest for the gallery", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    addScreenshot(panel);
+    addScreenshot(panel);
+    setInput(panel, "#ms-instructions", "Antes ");
+    buttonByText(panel, "Insertar captura 1")?.click();
+    await settle();
+
+    buttonByText(panel, "Ver preview")?.click();
+    await settle();
+
+    expect(panel.textContent).not.toContain(
+      "![Captura 1](docs/capturas/1.png)",
+    );
+    const instructions = panel.querySelector<HTMLElement>(
+      ".ms-preview-instructions",
+    );
+    const instructionImages = instructions?.querySelectorAll("img") ?? [];
+    expect(instructionImages).toHaveLength(1);
+    expect(instructionImages[0]?.src).toMatch(/^blob:/);
+    const gallery = panel.querySelector<HTMLElement>(".ms-preview-gallery");
+    const galleryImages = gallery?.querySelectorAll("img") ?? [];
+    expect(galleryImages).toHaveLength(1);
+    expect(galleryImages[0]?.src).not.toBe(instructionImages[0]?.src);
+    view.dispose();
+  });
+
+  it("saves, restores and discards the draft of the new submission form", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const first = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    expect(panel.textContent).toContain(
+      "Lo que escribes se guarda como borrador automáticamente. Las imágenes y el ZIP no se guardan.",
+    );
+    setInput(panel, "#ms-name", "Borrador guardado");
+    setInput(panel, "#ms-description", "Una descripción.");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+
+    expect(fake.storage.has("lbds-submit-draft")).toBe(true);
+    first.dispose();
+    panel.replaceChildren();
+
+    const second = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    const name = panel.querySelector<HTMLInputElement>("#ms-name");
+    const description = panel.querySelector<HTMLTextAreaElement>(
+      "#ms-description",
+    );
+    expect(name?.value).toBe("Borrador guardado");
+    expect(description?.value).toBe("Una descripción.");
+    expect(panel.textContent).toContain(
+      "Se ha recuperado un borrador guardado. Las imágenes y el ZIP no se guardan.",
+    );
+
+    buttonByText(panel, "Descartar borrador")?.click();
+    await settle();
+
+    expect(fake.storage.has("lbds-submit-draft")).toBe(false);
+    expect(
+      panel.querySelector<HTMLInputElement>("#ms-name")?.value,
+    ).toBe("");
+    expect(
+      panel.querySelector<HTMLTextAreaElement>("#ms-description")?.value,
+    ).toBe("");
+    expect(panel.textContent).not.toContain(
+      "Se ha recuperado un borrador guardado.",
+    );
+    second.dispose();
+  });
+
+  it("clears the draft after a successful submission", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({ ok: true, issue_url: "https://gitlab.com/i/9" }),
+      ),
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(PLUGIN_FILES), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    await choosePlugin(panel);
+    setInput(panel, "#ms-name", "Mi plugin");
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(fake.storage.has("lbds-submit-draft")).toBe(true);
+    addScreenshot(panel);
+
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(panel.textContent).toContain(
+      "Recurso enviado. El equipo de moderación lo revisará y te avisará.",
+    );
+    expect(fake.storage.has("lbds-submit-draft")).toBe(false);
+    view.dispose();
+    expect(fake.storage.has("lbds-submit-draft")).toBe(false);
+  });
+
+  it("keeps the draft when the maker confirms leaving", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    (
+      fake.ctx.ui.showConfirmDialog as unknown as {
+        mockResolvedValue(value: boolean): void;
+      }
+    ).mockResolvedValue(false);
+
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    setInput(panel, "#ms-name", "Algo escrito");
+
+    const proceed = vi.fn();
+    expect(view.requestClose(proceed)).toBe(false);
+    await settle();
+
+    expect(proceed).toHaveBeenCalledTimes(1);
+    const stored = fake.storage.get("lbds-submit-draft") as
+      | { fields?: { name?: string } }
+      | undefined;
+    expect(stored?.fields?.name).toBe("Algo escrito");
+    view.dispose();
+    expect(fake.storage.has("lbds-submit-draft")).toBe(true);
   });
 });
