@@ -5,11 +5,13 @@ import type { Resource } from "@la-base-de-sky/catalog-schema";
 export type StatusFilter = "all" | "installed" | "update" | "not-installed";
 
 export type TypeFilter = "all" | "plugin" | "graphics" | "audio";
+export type SortOrder = "name" | "recent";
 
 export interface FilterOptions {
   query: string;
   status: StatusFilter;
   type: TypeFilter;
+  sort: SortOrder;
 }
 
 /** Lowercase, without accents and with collapsed whitespace. */
@@ -55,17 +57,47 @@ function matchesStatus(
   return statusView(resource, resourceStatus(resource, state)).state === status;
 }
 
-/** Filters and sorts by name in Spanish; returns a new array. */
+function compareByName(a: Resource, b: Resource): number {
+  return a.name.localeCompare(b.name, "es");
+}
+
+function compareByRecent(a: Resource, b: Resource): number {
+  const undatedA = a.release === null;
+  const undatedB = b.release === null;
+  if (undatedA !== undatedB) {
+    return undatedA ? 1 : -1;
+  }
+  if (undatedA || undatedB) {
+    return compareByName(a, b);
+  }
+  const dateA = Date.parse(a.release?.date ?? "");
+  const dateB = Date.parse(b.release?.date ?? "");
+  const validA = Number.isFinite(dateA);
+  const validB = Number.isFinite(dateB);
+  if (validA && validB && dateA !== dateB) {
+    return dateB - dateA;
+  }
+  if (validA !== validB) {
+    return validA ? -1 : 1;
+  }
+  return compareByName(a, b);
+}
+
+/** Filters and sorts the catalog; returns a new array. */
 export function filterResources(
   resources: readonly Resource[],
   state: ProjectState,
   options: FilterOptions,
 ): Resource[] {
-  return resources
+  const visible = resources
     .filter(
       (resource) => options.type === "all" || resource.type === options.type,
     )
     .filter((resource) => matchesQuery(searchText(resource), options.query))
-    .filter((resource) => matchesStatus(resource, state, options.status))
-    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    .filter((resource) => matchesStatus(resource, state, options.status));
+  return visible.sort(
+    options.sort === "recent"
+      ? compareByRecent
+      : compareByName,
+  );
 }

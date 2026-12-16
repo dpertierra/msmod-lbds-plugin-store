@@ -16,10 +16,10 @@ import {
 
 const HASH = "a".repeat(64);
 
-function release(tag: string): Release {
+function release(tag: string, date = "2026-01-01T00:00:00Z"): Release {
   return {
     tag,
-    date: "2026-01-01T00:00:00Z",
+    date,
     notes: "",
     zip: {
       url: `https://example.com/${tag}.zip`,
@@ -52,6 +52,8 @@ function resource(
     discord_id: null,
     maintainers: [],
     screenshots: [],
+    cover: "https://example.com/cover.png",
+    instructions_html: null,
     readme_html: null,
     lbds_min: null,
     release: type === "external" ? null : release("1.0.0"),
@@ -89,6 +91,7 @@ const everything = {
   query: "",
   status: "all" as const,
   type: "all" as const,
+  sort: "name" as const,
 };
 
 describe("normalize and matchesQuery", () => {
@@ -195,11 +198,37 @@ describe("filterResources", () => {
     expect(sorted.map((item) => item.name)).toEqual(["abeja", "Mula", "Zorro"]);
   });
 
+  it("sorts by most recent release and leaves undated resources last", () => {
+    const sorted = filterResources(
+      [
+        resource("old", "Viejo", "plugin", {
+          release: release("1.0.0", "2025-01-01T00:00:00Z"),
+        }),
+        resource("external", "Herramienta", "external"),
+        resource("new", "Nuevo", "plugin", {
+          release: release("2.0.0", "2026-06-01T00:00:00Z"),
+        }),
+        resource("tie", "Empate", "audio", {
+          release: release("1.1.0", "2026-06-01T00:00:00Z"),
+        }),
+      ],
+      projectState,
+      { ...everything, sort: "recent" },
+    );
+    expect(sorted.map((item) => item.id)).toEqual([
+      "tie",
+      "new",
+      "old",
+      "external",
+    ]);
+  });
+
   it("combines text and status filters", () => {
     const result = filterResources(resources, projectState, {
       query: "nuevo",
       status: "not-installed",
       type: "audio",
+      sort: "name",
     });
     expect(result.map((item) => item.id)).toEqual(["fresh"]);
   });

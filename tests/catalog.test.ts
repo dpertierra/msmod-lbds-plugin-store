@@ -27,6 +27,8 @@ function catalogWith(extra: Record<string, unknown>): Record<string, unknown> {
         discord_id: null,
         maintainers: [],
         screenshots: [],
+        cover: "https://example.com/cover.png",
+        instructions_html: null,
         readme_html: null,
         lbds_min: null,
         release: {

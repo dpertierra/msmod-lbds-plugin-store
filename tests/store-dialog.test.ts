@@ -144,6 +144,8 @@ function resource(): Resource {
     discord_id: null,
     maintainers: [],
     screenshots: [],
+    cover: "https://example.com/cover.png",
+    instructions_html: "<p>Usa <strong>esto</strong>.</p>",
     readme_html: null,
     lbds_min: null,
     release: {
@@ -265,21 +267,62 @@ describe("createStoreDialog", () => {
     expect(fake.closeCalls()).toBe(1);
   });
 
-  it("shows a selected option in the status and type filter dropdowns", () => {
+  it("shows a selected option in the status, type and sort filter dropdowns", () => {
     const fake = createFakeContext();
     const dialog = createStoreDialog(fake.ctx, populatedStore());
 
     dialog.open();
 
-    const selects = fake
-      .body()
-      ?.querySelectorAll<HTMLSelectElement>(".lbds-filters select");
-    expect(selects).toHaveLength(2);
-    for (const select of selects ?? []) {
+    const selects = Array.from(
+      fake
+        .body()
+        ?.querySelectorAll<HTMLSelectElement>(".lbds-filters select") ?? [],
+    );
+    expect(selects).toHaveLength(3);
+    for (const select of selects.slice(0, 2)) {
       expect(select.value).toBe("all");
       expect(select.selectedIndex).toBe(0);
       expect(select.options[select.selectedIndex]?.textContent).not.toBe("");
     }
+    const sort = selects[2];
+    expect(sort?.value).toBe("name");
+    expect(Array.from(sort?.options ?? []).map((option) => option.textContent)).toEqual([
+      "Nombre (A-Z)",
+      "Más recientes",
+    ]);
+    dialog.dispose();
+  });
+
+  it("opens the resource detail in place and closes it with Escape", () => {
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, populatedStore());
+
+    dialog.open();
+    const body = fake.body() as HTMLElement;
+    const details = Array.from(
+      body.querySelectorAll<HTMLButtonElement>(".lbds-card-actions button"),
+    ).find((button) => button.textContent === "Ver detalle");
+    expect(details).toBeDefined();
+    details?.click();
+
+    const layer = body.querySelector<HTMLElement>(".lbds-detail");
+    expect(layer).not.toBeNull();
+    expect(layer?.textContent).toContain("Plugin de prueba");
+    expect(layer?.textContent).toContain("Usa esto.");
+    expect(layer?.textContent).toContain("Instrucciones");
+    expect(
+      body.querySelector(".lbds-detail script"),
+    ).toBeNull();
+
+    fake.requests[0]?.onCloseRequest?.();
+    expect(fake.closeCalls()).toBe(0);
+    expect(body.querySelector(".lbds-detail")).toBeNull();
+
+    details?.click();
+    const reopened = body.querySelector<HTMLElement>(".lbds-detail");
+    expect(reopened).not.toBeNull();
+    reopened?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(body.querySelector(".lbds-detail")).toBeNull();
     dialog.dispose();
   });
 

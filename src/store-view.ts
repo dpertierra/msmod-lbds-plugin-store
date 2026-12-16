@@ -4,8 +4,9 @@ import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
 import { createSheetUi } from "./dialog.js";
 import { filterResources } from "./filters.js";
-import type { StatusFilter, TypeFilter } from "./filters.js";
+import type { SortOrder, StatusFilter, TypeFilter } from "./filters.js";
 import { tr } from "./i18n.js";
+import { createResourceDetail } from "./resource-detail.js";
 import { ensureStyles } from "./styles.js";
 import type { Store, StoreSnapshot } from "./store.js";
 import type { ModContext } from "./vendor/mod-api.js";
@@ -128,8 +129,12 @@ export function mountStoreView(
     query: "",
     status: "all" as StatusFilter,
     type: "all" as TypeFilter,
+    sort: "name" as SortOrder,
   };
   let actionBusy = false;
+  let detailResourceId: string | null = null;
+  let detailLayer: HTMLElement | null = null;
+  let detailReturnFocus: HTMLElement | null = null;
 
   const header = doc.createElement("header");
   header.className = "lbds-header";
@@ -167,12 +172,19 @@ export function mountStoreView(
     render();
   });
 
+  const sortSelect = createSelect(doc);
+  sortSelect.addEventListener("change", () => {
+    filters.sort = sortSelect.value as SortOrder;
+    render();
+  });
+
   const searchField = createField(doc, "", search, "lbds-search");
   const statusField = createField(doc, "", statusSelect);
   const typeField = createField(doc, "", typeSelect);
+  const sortField = createField(doc, "", sortSelect);
   const toolbar = doc.createElement("div");
   toolbar.className = "ms-toolbar lbds-filters";
-  toolbar.append(searchField, statusField, typeField);
+  toolbar.append(searchField, statusField, typeField, sortField);
 
   const count = doc.createElement("p");
   count.className = "lbds-count";
@@ -278,6 +290,12 @@ export function mountStoreView(
       });
       actions.append(button);
     });
+    const details = createButton(doc, tr("View details"), "ms-btn");
+    details.addEventListener("click", () => {
+      detailReturnFocus = details;
+      openDetail(resource.id);
+    });
+    actions.append(details);
     const web = createButton(doc, tr("View on the web"), "ms-btn ghost");
     web.addEventListener("click", () => {
       void ctx.ui.openUrl(resourceUrl(resource));
@@ -286,6 +304,76 @@ export function mountStoreView(
     card.append(actions);
 
     return card;
+  }
+
+  function closeDetail(): void {
+    if (detailLayer !== null) {
+      detailLayer.remove();
+      detailLayer = null;
+    }
+    detailResourceId = null;
+    const target = detailReturnFocus;
+    detailReturnFocus = null;
+    if (target !== null && target.isConnected) {
+      target.focus();
+    }
+  }
+
+  function renderDetail(): void {
+    if (detailResourceId === null || detailLayer === null) {
+      return;
+    }
+    const snapshot = store.snapshot;
+    const resource = snapshot.catalog?.resources.find(
+      (item) => item.id === detailResourceId,
+    );
+    if (resource === undefined || snapshot.projectState === null) {
+      closeDetail();
+      return;
+    }
+    const content = createResourceDetail(
+      detailLayer.ownerDocument,
+      resource,
+      snapshot.projectState,
+      {
+        onBack: closeDetail,
+        openUrl: (url) => {
+          void ctx.ui.openUrl(url);
+        },
+      },
+    );
+    detailLayer.replaceChildren(content);
+  }
+
+  function openDetail(id: string): void {
+    const snapshot = store.snapshot;
+    const resource = snapshot.catalog?.resources.find((item) => item.id === id);
+    if (resource === undefined || snapshot.projectState === null) {
+      return;
+    }
+    if (detailLayer !== null) {
+      detailLayer.remove();
+      detailLayer = null;
+    }
+    detailResourceId = id;
+    const layer = doc.createElement("div");
+    layer.className = "lbds-sheet lbds-detail";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-labelledby", "lbds-detail-title");
+    layer.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeDetail();
+      }
+    });
+    detailLayer = layer;
+    host.append(layer);
+    renderDetail();
+    const title = layer.querySelector<HTMLElement>("#lbds-detail-title");
+    title?.setAttribute("tabindex", "-1");
+    title?.focus({ preventScroll: true });
   }
 
   async function runAction(id: string, kind: ActionKind): Promise<void> {
@@ -368,6 +456,7 @@ export function mountStoreView(
     setFieldLabel(searchField, tr("Search"));
     setFieldLabel(statusField, tr("Status"));
     setFieldLabel(typeField, tr("Type"));
+    setFieldLabel(sortField, tr("Order by"));
     setSelectOptions(statusSelect, [
       { value: "all", label: tr("All") },
       { value: "installed", label: tr("Installed") },
@@ -380,6 +469,11 @@ export function mountStoreView(
       { value: "graphics", label: tr("Graphics") },
       { value: "audio", label: tr("Audio") },
     ]);
+    setSelectOptions(sortSelect, [
+      { value: "name", label: tr("Name (A-Z)") },
+      { value: "recent", label: tr("Most recent") },
+    ]);
+    sortSelect.value = filters.sort;
     projectName.textContent = snapshot.projectName ?? tr("No project");
     version.textContent =
       snapshot.lbdsVersion === null
@@ -434,6 +528,7 @@ export function mountStoreView(
     for (const resource of visible) {
       list.append(createCard(resource, snapshot.projectState));
     }
+    renderDetail();
   }
 
   const unsubscribe = store.subscribe(render);
@@ -454,10 +549,18 @@ export function mountStoreView(
       unsubscribe();
       clearInterval(timer);
       sheet.close();
+      detailLayer?.remove();
+      detailLayer = null;
+      detailResourceId = null;
+      detailReturnFocus = null;
       host.classList.remove("lbds-store");
       host.replaceChildren();
     },
     requestClose(_proceed: () => void): boolean {
+      if (detailLayer !== null) {
+        closeDetail();
+        return false;
+      }
       return sheet.requestClose();
     },
   };
