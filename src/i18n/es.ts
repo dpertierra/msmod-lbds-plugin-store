@@ -108,6 +108,7 @@ export const ES: Record<string, string> = {
   "Name (A-Z)": "Nombre (A-Z)",
   "Name, description, tag or author":
     "Nombre, descripción, etiqueta o autor",
+  "Next image": "Imagen siguiente",
   "No description": "Sin descripción",
   "No description yet.": "Sin descripción todavía.",
   "No project": "Sin proyecto",
@@ -136,6 +137,7 @@ export const ES: Record<string, string> = {
   "Plugins": "Plugins",
   "Prefer editing catalog.yml by hand? See the guide":
     "¿Prefieres editar catalog.yml a mano? Ver la guía",
+  "Previous image": "Imagen anterior",
   "Project README": "README del proyecto",
   "Published": "Publicado",
   "Hide preview": "Ocultar preview",
@@ -225,7 +227,6 @@ export const ES: Record<string, string> = {
   "Version submitted. The moderation team will review it.":
     "Versión enviada. El equipo de moderación la revisará.",
   "View": "Ver",
-  "View details": "Ver detalle",
   "View in GitLab": "Ver en GitLab",
   "View in the catalog": "Ver en el catálogo",
   "View on the web": "Ver en la web",

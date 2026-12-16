@@ -235,7 +235,13 @@ export function mountStoreView(
     head.className = "lbds-card-head";
     const title = doc.createElement("h3");
     title.className = "lbds-card-title";
-    title.textContent = resource.name;
+    const open = createButton(doc, resource.name, "lbds-card-open");
+    open.title = resource.name;
+    open.addEventListener("click", () => {
+      detailReturnFocus = open;
+      openDetail(resource.id);
+    });
+    title.append(open);
     head.append(title);
     if (view.badge !== null) {
       const badge = doc.createElement("span");
@@ -290,12 +296,6 @@ export function mountStoreView(
       });
       actions.append(button);
     });
-    const details = createButton(doc, tr("View details"), "ms-btn");
-    details.addEventListener("click", () => {
-      detailReturnFocus = details;
-      openDetail(resource.id);
-    });
-    actions.append(details);
     const web = createButton(doc, tr("View on the web"), "ms-btn ghost");
     web.addEventListener("click", () => {
       void ctx.ui.openUrl(resourceUrl(resource));
@@ -340,6 +340,10 @@ export function mountStoreView(
         openUrl: (url) => {
           void ctx.ui.openUrl(url);
         },
+        onAction: (kind) => {
+          void runAction(resource.id, kind);
+        },
+        actionBusy,
       },
     );
     detailLayer.replaceChildren(content);
@@ -557,11 +561,14 @@ export function mountStoreView(
       host.replaceChildren();
     },
     requestClose(_proceed: () => void): boolean {
+      if (sheet.isOpen()) {
+        return sheet.requestClose();
+      }
       if (detailLayer !== null) {
         closeDetail();
         return false;
       }
-      return sheet.requestClose();
+      return true;
     },
   };
 }

@@ -174,9 +174,11 @@ export const CSS = `
 }
 
 .lbds-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  cursor: pointer;
 }
 
 .lbds-card-head {
@@ -193,6 +195,35 @@ export const CSS = `
   font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.lbds-card-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lbds-card-open:hover,
+.lbds-card-open:focus-visible {
+  color: var(--accent);
+}
+
+.lbds-card-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lbds-card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
 }
 
 .lbds-card-meta {
@@ -224,6 +255,8 @@ export const CSS = `
 }
 
 .lbds-card-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -297,13 +330,128 @@ export const CSS = `
 }
 
 .lbds-detail-meta,
-.lbds-detail-description {
+.lbds-detail-description,
+.lbds-detail-note {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
 .lbds-detail-meta {
   color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.lbds-detail-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.lbds-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lbds-detail-content img {
+  cursor: zoom-in;
+}
+
+.lbds-image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.82);
+  box-sizing: border-box;
+}
+
+.lbds-image-viewer figure {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+.lbds-image-viewer img {
+  display: block;
+  max-width: calc(100vw - 64px);
+  max-height: 86vh;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  cursor: default;
+}
+
+.lbds-image-viewer-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lbds-image-viewer-close:hover,
+.lbds-image-viewer-close:focus-visible {
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.lbds-image-viewer-nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.lbds-image-viewer-nav svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.lbds-image-viewer-nav:hover,
+.lbds-image-viewer-nav:focus-visible {
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.lbds-image-viewer-prev {
+  left: -22px;
+}
+
+.lbds-image-viewer-next {
+  right: -22px;
+}
+
+.lbds-image-viewer-count {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
   font-size: 12px;
 }
 

@@ -1,7 +1,7 @@
 {
   "id": "com.dpertierra.lbds-plugin-store",
   "name": "LBDS Plugin Store",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "apiVersion": "1.0.5",
   "main": "index.js",
   "authors": [{ "name": "DPertierra", "url": "https://github.com/dpertierra" }],

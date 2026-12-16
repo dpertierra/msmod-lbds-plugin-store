@@ -9,7 +9,7 @@ El mod sigue el idioma del editor: se muestra en español si el editor está en 
 - Diálogo **Tienda LBDS** con todos los recursos del catálogo, buscables y filtrables.
 - Muestra el estado de cada recurso en tu proyecto: no instalado, instalado, instalado a mano o con actualización disponible.
 - Instala, actualiza, reinstala, repara y desinstala desde el propio diálogo.
-- Cada recurso tiene una vista de **detalle** dentro del editor con capturas, descripción, créditos, licencia, dependencias, novedades e instrucciones, sin tener que abrir la web.
+- Al hacer clic en la tarjeta se abre el **detalle** del recurso dentro del editor, con capturas ampliables, descripción, créditos, licencia, dependencias, novedades, instrucciones y los botones para instalarlo o actualizarlo sin tener que abrir la web.
 - La barra de filtros permite ordenar por nombre o por **más recientes** (última release publicada).
 - En **Mis recursos** puedes editar la ficha de tus recursos sin salir del editor (nombre, descripción, instrucciones, etiquetas, créditos, licencia, web, URL de herramienta externa y capturas que conservar o subir), subir una versión nueva y vincular a GitLab los recursos enviados con Discord.
 - La pestaña **Enviar** acepta los tres tipos de la web (plugin, gráficos, audio y herramienta externa), con instrucciones en Markdown (puedes pegar o arrastrar imágenes, que se insertan como `docs/capturas/N.ext`), y botón **Vista previa** antes de enviar. La vista previa renderiza el Markdown y separa las imágenes de las instrucciones de las capturas; mientras escribes se guarda un borrador automático de los textos (las imágenes y el ZIP no se guardan).

@@ -1,5 +1,5 @@
 import { resourceStatus, statusView } from "@la-base-de-sky/catalog-core";
-import type { ProjectState } from "@la-base-de-sky/catalog-core";
+import type { ActionKind, ProjectState } from "@la-base-de-sky/catalog-core";
 import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
 import { isSpanish, tr } from "./i18n.js";
@@ -52,6 +52,27 @@ function typeLabel(type: ResourceType): string {
     case "external":
       return tr("External tool");
   }
+}
+
+function chevronIcon(doc: Document, direction: "left" | "right"): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(namespace, "path");
+  path.setAttribute(
+    "d",
+    direction === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7",
+  );
+  svg.append(path);
+  return svg;
 }
 
 function isHttpUrl(raw: string): boolean {
@@ -207,6 +228,8 @@ function linkButton(
 export interface ResourceDetailOptions {
   onBack(): void;
   openUrl(url: string): void;
+  onAction(kind: ActionKind): void;
+  actionBusy: boolean;
 }
 
 /** Builds the content of the in-editor resource detail view. */
@@ -218,6 +241,144 @@ export function createResourceDetail(
 ): HTMLElement {
   const container = doc.createElement("div");
   container.className = "lbds-detail-content";
+  const view = statusView(resource, resourceStatus(resource, state), {
+    installerName: tr("the store"),
+  });
+  let viewer: HTMLElement | null = null;
+  let viewerReturnFocus: HTMLElement | null = null;
+  let viewerKeyHandler: ((event: KeyboardEvent) => void) | null = null;
+
+  function removeViewerKeyHandler(): void {
+    if (viewerKeyHandler !== null) {
+      doc.removeEventListener("keydown", viewerKeyHandler, true);
+      viewerKeyHandler = null;
+    }
+  }
+
+  function closeViewer(): void {
+    removeViewerKeyHandler();
+    viewer?.remove();
+    viewer = null;
+    const focus = viewerReturnFocus;
+    viewerReturnFocus = null;
+    if (focus !== null && focus.isConnected) {
+      focus.focus();
+    }
+  }
+
+  function openViewer(target: HTMLImageElement): void {
+    closeViewer();
+    const images = Array.from(container.querySelectorAll<HTMLImageElement>("img"));
+    const start = images.indexOf(target);
+    if (start < 0) {
+      return;
+    }
+    const slides = images.map((image) => ({
+      src: image.src,
+      alt: image.alt,
+    }));
+    const active = doc.activeElement;
+    viewerReturnFocus =
+      active instanceof HTMLElement && container.contains(active)
+        ? active
+        : null;
+    const layer = doc.createElement("div");
+    layer.className = "lbds-image-viewer";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute(
+      "aria-label",
+      slides[start]?.alt === "" ? tr("Screenshot") : (slides[start]?.alt ?? tr("Screenshot")),
+    );
+    const figure = doc.createElement("figure");
+    const image = doc.createElement("img");
+    const close = doc.createElement("button");
+    close.type = "button";
+    close.className = "lbds-image-viewer-close";
+    close.setAttribute("aria-label", tr("Close"));
+    close.textContent = "×";
+    close.addEventListener("click", closeViewer);
+    let index = start;
+    const counter = doc.createElement("span");
+    counter.className = "lbds-image-viewer-count";
+    const update = (): void => {
+      const slide = slides[index] ?? slides[0];
+      if (slide === undefined) {
+        return;
+      }
+      image.src = slide.src;
+      image.alt = slide.alt;
+      layer.setAttribute(
+        "aria-label",
+        slide.alt === "" ? tr("Screenshot") : slide.alt,
+      );
+      counter.textContent = `${index + 1} / ${slides.length}`;
+    };
+    const go = (delta: number): void => {
+      if (slides.length < 2) {
+        return;
+      }
+      index = (index + delta + slides.length) % slides.length;
+      update();
+    };
+    update();
+    figure.append(image, close);
+    layer.append(figure);
+    if (slides.length > 1) {
+      const previous = doc.createElement("button");
+      previous.type = "button";
+      previous.className = "lbds-image-viewer-nav lbds-image-viewer-prev";
+      previous.setAttribute("aria-label", tr("Previous image"));
+      previous.title = tr("Previous image");
+      previous.append(chevronIcon(doc, "left"));
+      previous.addEventListener("click", (event) => {
+        event.stopPropagation();
+        go(-1);
+      });
+      const next = doc.createElement("button");
+      next.type = "button";
+      next.className = "lbds-image-viewer-nav lbds-image-viewer-next";
+      next.setAttribute("aria-label", tr("Next image"));
+      next.title = tr("Next image");
+      next.append(chevronIcon(doc, "right"));
+      next.addEventListener("click", (event) => {
+        event.stopPropagation();
+        go(1);
+      });
+      figure.append(previous, next);
+      layer.append(counter);
+    }
+    layer.addEventListener("click", (event) => {
+      if (event.target === layer) {
+        closeViewer();
+      }
+    });
+    viewer = layer;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (viewer === null || !viewer.isConnected) {
+        removeViewerKeyHandler();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeViewer();
+        return;
+      }
+      if (
+        slides.length > 1 &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        go(event.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+    doc.addEventListener("keydown", onKeyDown, true);
+    viewerKeyHandler = onKeyDown;
+    (container.closest(".lbds-sheet") ?? container).append(layer);
+    close.focus();
+  }
 
   const header = doc.createElement("div");
   header.className = "lbds-detail-header";
@@ -246,9 +407,7 @@ export function createResourceDetail(
   if (resource.release !== null) {
     metaParts.push(`v${resource.release.tag}`);
   }
-  metaParts.push(statusView(resource, resourceStatus(resource, state), {
-    installerName: tr("the store"),
-  }).label);
+  metaParts.push(view.label);
   const meta = doc.createElement("p");
   meta.className = "lbds-detail-meta";
   meta.textContent = metaParts.filter((part) => part !== "").join(" · ");
@@ -269,6 +428,30 @@ export function createResourceDetail(
       tags.append(item);
     }
     container.append(tags);
+  }
+
+  if (view.note !== null) {
+    const note = doc.createElement("p");
+    note.className = "lbds-detail-note";
+    note.textContent = view.note;
+    container.append(note);
+  }
+
+  if (view.actions.length > 0) {
+    const actions = doc.createElement("div");
+    actions.className = "lbds-detail-actions";
+    view.actions.forEach((action, index) => {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = index === 0 ? "ms-btn primary" : "ms-btn";
+      button.textContent = action.text;
+      button.disabled = options.actionBusy;
+      button.addEventListener("click", () => {
+        options.onAction(action.kind);
+      });
+      actions.append(button);
+    });
+    container.append(actions);
   }
 
   const images =
@@ -405,6 +588,11 @@ export function createResourceDetail(
   container.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) {
+      return;
+    }
+    if (target instanceof HTMLImageElement) {
+      event.preventDefault();
+      openViewer(target);
       return;
     }
     const anchor = target.closest("a");

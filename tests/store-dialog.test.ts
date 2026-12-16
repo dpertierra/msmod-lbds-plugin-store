@@ -143,7 +143,10 @@ function resource(): Resource {
     gitlab_user: null,
     discord_id: null,
     maintainers: [],
-    screenshots: [],
+    screenshots: [
+      "https://example.com/1.png",
+      "https://example.com/2.png",
+    ],
     cover: "https://example.com/cover.png",
     instructions_html: "<p>Usa <strong>esto</strong>.</p>",
     readme_html: null,
@@ -293,23 +296,31 @@ describe("createStoreDialog", () => {
     dialog.dispose();
   });
 
-  it("opens the resource detail in place and closes it with Escape", () => {
+  it("opens the resource detail from the card and closes it with Escape", () => {
     const fake = createFakeContext();
     const dialog = createStoreDialog(fake.ctx, populatedStore());
 
     dialog.open();
     const body = fake.body() as HTMLElement;
-    const details = Array.from(
-      body.querySelectorAll<HTMLButtonElement>(".lbds-card-actions button"),
-    ).find((button) => button.textContent === "Ver detalle");
-    expect(details).toBeDefined();
-    details?.click();
+    expect(
+      Array.from(body.querySelectorAll("button")).some(
+        (button) => button.textContent === "Ver detalle",
+      ),
+    ).toBe(false);
+    const open = body.querySelector<HTMLButtonElement>(".lbds-card-open");
+    expect(open).not.toBeNull();
+    open?.click();
 
     const layer = body.querySelector<HTMLElement>(".lbds-detail");
     expect(layer).not.toBeNull();
     expect(layer?.textContent).toContain("Plugin de prueba");
     expect(layer?.textContent).toContain("Usa esto.");
     expect(layer?.textContent).toContain("Instrucciones");
+    expect(
+      Array.from(layer?.querySelectorAll("button") ?? []).some(
+        (button) => button.textContent === "Instalar",
+      ),
+    ).toBe(true);
     expect(
       body.querySelector(".lbds-detail script"),
     ).toBeNull();
@@ -318,11 +329,86 @@ describe("createStoreDialog", () => {
     expect(fake.closeCalls()).toBe(0);
     expect(body.querySelector(".lbds-detail")).toBeNull();
 
-    details?.click();
+    open?.click();
     const reopened = body.querySelector<HTMLElement>(".lbds-detail");
     expect(reopened).not.toBeNull();
     reopened?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(body.querySelector(".lbds-detail")).toBeNull();
+    dialog.dispose();
+  });
+
+  it("enlarges detail images and cycles them with buttons and arrow keys", () => {
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, populatedStore());
+
+    dialog.open();
+    const body = fake.body() as HTMLElement;
+    body.querySelector<HTMLButtonElement>(".lbds-card-open")?.click();
+    const image = body.querySelector<HTMLImageElement>(
+      ".lbds-detail-gallery img",
+    );
+    expect(image).not.toBeNull();
+    image?.click();
+
+    const viewer = body.querySelector<HTMLElement>(".lbds-image-viewer");
+    expect(viewer).not.toBeNull();
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/1.png",
+    );
+    expect(viewer?.querySelector(".lbds-image-viewer-count")?.textContent).toBe(
+      "1 / 2",
+    );
+
+    const next = viewer?.querySelector<HTMLButtonElement>(
+      ".lbds-image-viewer-next",
+    );
+    expect(next).not.toBeNull();
+    next?.click();
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/2.png",
+    );
+    expect(viewer?.querySelector(".lbds-image-viewer-count")?.textContent).toBe(
+      "2 / 2",
+    );
+
+    next?.click();
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/1.png",
+    );
+    expect(viewer?.querySelector(".lbds-image-viewer-count")?.textContent).toBe(
+      "1 / 2",
+    );
+
+    viewer?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    );
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/2.png",
+    );
+    viewer?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    );
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/1.png",
+    );
+    viewer?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/2.png",
+    );
+    viewer?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/1.png",
+    );
+
+    viewer?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(body.querySelector(".lbds-image-viewer")).toBeNull();
+    expect(body.querySelector(".lbds-detail")).not.toBeNull();
     dialog.dispose();
   });
 
