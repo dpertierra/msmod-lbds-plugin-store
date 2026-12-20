@@ -5,6 +5,7 @@ import type { CatalogIndex } from "@la-base-de-sky/catalog-schema";
 
 import { tr } from "./i18n.js";
 import { createModProjectFs } from "./project-fs.js";
+import { parseTolerant } from "./tolerant-parse.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 export const CATALOG_URL = "https://recursos.labasedesky.es/plugins.json";
@@ -48,50 +49,7 @@ export async function fetchCatalog(): Promise<CatalogIndex> {
  * validation error is reported as-is.
  */
 export function parseCatalog(raw: unknown): CatalogIndex {
-  let current: unknown = raw;
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const result = CatalogIndexSchema.safeParse(current);
-    if (result.success) {
-      return result.data;
-    }
-    const dropped = dropUnrecognizedKeys(current, result.error.issues);
-    if (!dropped) {
-      throw result.error;
-    }
-    current = dropped;
-  }
-  return CatalogIndexSchema.parse(current);
-}
-
-function dropUnrecognizedKeys(
-  data: unknown,
-  issues: readonly { code: string; path: PropertyKey[]; keys?: unknown }[],
-): unknown | null {
-  const unknown = issues.filter(
-    (issue) =>
-      issue.code === "unrecognized_keys" && Array.isArray(issue.keys),
-  );
-  if (unknown.length === 0) {
-    return null;
-  }
-  const copy: unknown = JSON.parse(JSON.stringify(data));
-  for (const issue of unknown) {
-    let target: unknown = copy;
-    for (const segment of issue.path) {
-      if (typeof target !== "object" || target === null) {
-        target = null;
-        break;
-      }
-      target = (target as Record<PropertyKey, unknown>)[segment];
-    }
-    if (typeof target !== "object" || target === null) {
-      continue;
-    }
-    for (const key of issue.keys as unknown[]) {
-      delete (target as Record<string, unknown>)[String(key)];
-    }
-  }
-  return copy;
+  return parseTolerant(CatalogIndexSchema, raw);
 }
 
 const EMPTY_SNAPSHOT: StoreSnapshot = {

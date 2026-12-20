@@ -10,6 +10,7 @@ El mod sigue el idioma del editor: se muestra en español si el editor está en 
 - Muestra el estado de cada recurso en tu proyecto: no instalado, instalado, instalado a mano o con actualización disponible.
 - Instala, actualiza, reinstala, repara y desinstala desde el propio diálogo.
 - Al hacer clic en la tarjeta se abre el **detalle** del recurso dentro del editor, con capturas ampliables, descripción, créditos, licencia, dependencias, novedades, instrucciones y los botones para instalarlo o actualizarlo sin tener que abrir la web.
+- La pestaña **El Rincón de Kecleon** explora el banco de imágenes y audio sueltos del catálogo: búsqueda, filtro por etiqueta, vista de detalle con créditos y licencia, y un botón para añadir cada archivo al proyecto con la carpeta y el nombre editables (también permite actualizarlo o quitarlo).
 - La barra de filtros permite ordenar por nombre o por **más recientes** (última release publicada).
 - En **Mis recursos** puedes editar la ficha de tus recursos sin salir del editor (nombre, descripción, instrucciones, etiquetas, créditos, licencia, web, URL de herramienta externa y capturas que conservar o subir), subir una versión nueva y vincular a GitLab los recursos enviados con Discord.
 - La pestaña **Enviar** acepta los tres tipos de la web (plugin, gráficos, audio y herramienta externa), con instrucciones en Markdown (puedes pegar o arrastrar imágenes, que se insertan como `docs/capturas/N.ext`), y botón **Vista previa** antes de enviar. La vista previa renderiza el Markdown y separa las imágenes de las instrucciones de las capturas; mientras escribes se guarda un borrador automático de los textos (las imágenes y el ZIP no se guardan).
@@ -24,7 +25,7 @@ El mod sigue el idioma del editor: se muestra en español si el editor está en 
 
 ## Cómo se usa
 
-Abre **Mods → Tienda LBDS…**, pulsa el botón **Tienda LBDS** de la barra de mods o usa **Ver** en el aviso de actualizaciones. La tienda aparece en un diálogo grande con tres pestañas: **Tienda**, **Enviar** y **Mis recursos** (esta última solo aparece con la sesión iniciada).
+Abre **Mods → Tienda LBDS…**, pulsa el botón **Tienda LBDS** de la barra de mods o usa **Ver** en el aviso de actualizaciones. La tienda aparece en un diálogo grande con cuatro pestañas: **Tienda**, **El Rincón de Kecleon**, **Enviar** y **Mis recursos** (esta última solo aparece con la sesión iniciada).
 
 - La cabecera muestra el nombre del proyecto y la versión de LBDS detectada, y el botón **Actualizar lista** vuelve a leer el catálogo y el proyecto.
 - La barra de filtros tiene búsqueda por nombre, descripción, etiquetas y autores (sin distinguir mayúsculas ni tildes), un filtro por estado y otro por tipo.
@@ -37,7 +38,7 @@ Si el proyecto abierto no es de La Base de Sky, la tienda solo lo avisa y no mue
 
 ## Qué toca en el proyecto
 
-El mod escribe **solo** dentro de las carpetas del recurso que instala (`Plugins/<plugin>`, `Graphics/…`, `Audio/…`, `PBS/…`, etc.). Además guarda un registro de lo instalado en `Plugins/.instalados/`, con el nombre del recurso, la versión y la huella de cada archivo.
+El mod escribe **solo** dentro de las carpetas del recurso o archivo que instala (`Plugins/<plugin>`, `Graphics/…`, `Audio/…`, `PBS/…`, etc.). Además guarda un registro de lo instalado en `Plugins/.instalados/`, con el nombre del recurso, la versión y la huella de cada archivo.
 
 Ese registro es lo que permite después actualizar, reparar o desinstalar sin tocar archivos ajenos. Antes de sobrescribir un archivo que ya existía, el mod avisa y deja elegir entre reemplazarlo, conservarlo o cancelar. No modifica mapas, datos ni scripts del proyecto.
 

@@ -1,4 +1,6 @@
+import { createAssetStore } from "./asset-store.js";
 import { tr } from "./i18n.js";
+import { mountKecleonView } from "./kecleon-view.js";
 import { createManagementCodeStore } from "./management-code.js";
 import type { ManagementCodeStore } from "./management-code.js";
 import { mountMyView } from "./my-view.js";
@@ -10,7 +12,7 @@ import type { Store } from "./store.js";
 import { installTextUndo } from "./text-undo.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
-export type StoreTab = "store" | "submit" | "mine";
+export type StoreTab = "store" | "kecleon" | "submit" | "mine";
 
 export interface StoreDialog {
   open(tab?: StoreTab): void;
@@ -24,12 +26,14 @@ interface ActiveView {
   requestClose(proceed: () => void): boolean;
 }
 
-const TABS: readonly StoreTab[] = ["store", "submit", "mine"];
+const TABS: readonly StoreTab[] = ["store", "kecleon", "submit", "mine"];
 
 function tabTitle(tab: StoreTab): string {
   switch (tab) {
     case "store":
       return tr("Store");
+    case "kecleon":
+      return tr("El Rincón de Kecleon");
     case "submit":
       return tr("Submit");
     case "mine":
@@ -45,6 +49,7 @@ export function createStoreDialog(
 ): StoreDialog {
   void sessions.load();
   void codes.load();
+  const assets = createAssetStore();
 
   function canOpenMine(): boolean {
     return sessions.current() !== null || codes.current() !== null;
@@ -63,7 +68,9 @@ export function createStoreDialog(
   let sessionExpired = false;
 
   function visibleTabs(): StoreTab[] {
-    return canOpenMine() ? ["store", "submit", "mine"] : ["store", "submit"];
+    return canOpenMine()
+      ? ["store", "kecleon", "submit", "mine"]
+      : ["store", "kecleon", "submit"];
   }
 
   function updateTabs(): void {
@@ -105,6 +112,8 @@ export function createStoreDialog(
 
     if (tab === "store") {
       activeView = mountStoreView(ctx, store, panel);
+    } else if (tab === "kecleon") {
+      activeView = mountKecleonView(ctx, store, assets, panel);
     } else if (tab === "submit") {
       const options = {
         initialVersionFor: initialVersionFor ?? undefined,
