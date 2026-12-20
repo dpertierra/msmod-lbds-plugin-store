@@ -107,6 +107,16 @@ export function fieldLabel(field: string): string {
       return tr("Screenshots");
     case "catalog":
       return tr("Entry");
+    case "file":
+      return tr("File");
+    case "filename":
+      return tr("File name");
+    case "dest":
+      return tr("Folder");
+    case "kind":
+      return tr("Type");
+    case "reason":
+      return tr("Reason");
     default:
       return field;
   }

@@ -141,6 +141,7 @@ export const ES: Record<string, string> = {
   "Project README": "README del proyecto",
   "Published": "Publicado",
   "Hide preview": "Ocultar preview",
+  "Reason": "Motivo",
   "Reason: {reason}": "Motivo: {reason}",
   "Refresh": "Actualizar",
   "Refresh list": "Actualizar lista",
@@ -326,4 +327,83 @@ export const ES: Record<string, string> = {
   "You have revision {current}; there is a new one: {next}.":
     "Tienes la revisión {current}; hay una nueva: {next}.",
   "{count} files": "{count} archivos",
+  "A moderator will review the removal before the file is removed from El Rincón de Kecleon.":
+    "Un moderador revisará la baja antes de retirar el archivo de El Rincón de Kecleon.",
+  "A saved draft has been restored. The file is not saved.":
+    "Se ha recuperado un borrador guardado. El archivo no se guarda.",
+  "Changes are reviewed by a moderator before being published.":
+    "Los cambios los revisa un moderador antes de publicarse.",
+  "Choose a file to see the preview.":
+    "Elige un archivo para ver la vista previa.",
+  "Choose from the project…": "Elegir del proyecto…",
+  "Choose the file you want to send.":
+    "Elige el archivo que quieres enviar.",
+  "Choose the new file.": "Elige el archivo nuevo.",
+  "Could not load the entry for this file.":
+    "No se ha podido cargar la ficha de este archivo.",
+  "Could not read the project file.":
+    "No se pudo leer el archivo del proyecto.",
+  "Current file: {name} (revision r{rev}).":
+    "Archivo actual: {name} (revisión r{rev}).",
+  "Detected type: {kind}": "Tipo detectado: {kind}",
+  "Edit": "Editar",
+  "Entry sent. A moderator will review it before publishing it; it is not published immediately.":
+    "Ficha enviada. Un moderador la revisará antes de publicarla; no se publica de inmediato.",
+  "File sent. A moderator will review it before publishing it; it is not published immediately.":
+    "Archivo enviado. Un moderador lo revisará antes de publicarlo; no se publica de inmediato.",
+  "Identifier: {id}": "Identificador: {id}",
+  "If you leave, the text you have written is saved as a draft. The file is not saved.":
+    "Si sales, el texto que has escrito se guarda como borrador. El archivo no se guarda.",
+  "It has to be the same type as the current file.":
+    "Tiene que ser del mismo tipo que el archivo actual.",
+  "It must keep the current file extension.":
+    "Tiene que conservar la extensión del archivo actual.",
+  "Loose image or sound": "Imagen o sonido suelto",
+  "My images and audio": "Mis imágenes y audio",
+  "Name with which it will be saved in the project. By default, the one from the uploaded file.":
+    "Nombre con el que se guardará en el proyecto. Por defecto, el del archivo subido.",
+  "New file": "Archivo nuevo",
+  "No file": "Sin archivo",
+  "PNG, JPG, GIF or BMP images (max 5 MiB) or OGG, MP3, WAV or MID audio (max 10 MiB).":
+    "Imágenes PNG, JPG, GIF o BMP (máximo 5 MiB) o audio OGG, MP3, WAV o MID (máximo 10 MiB).",
+  "Plugin or pack": "Plugin o pack",
+  "Preview": "Vista previa",
+  "Reason (optional)": "Motivo (opcional)",
+  "Removal requested. A moderator will review it before removing the file; it is not immediate.":
+    "Baja solicitada. Un moderador la revisará antes de retirar el archivo; no es inmediato.",
+  "Request removal": "Pedir baja",
+  "Selected file: {name}": "Archivo elegido: {name}",
+  "Send another": "Enviar otro",
+  "Send to El Rincón de Kecleon": "Enviar al Rincón de Kecleon",
+  "Separated by commas. They are saved in lowercase and without accents, for example: tree, autumn.":
+    "Separadas por comas. Se guardan en minúsculas y sin tildes, por ejemplo: arbol, otono.",
+  "Separated by commas. They are saved in lowercase and without accents.":
+    "Separadas por comas. Se guardan en minúsculas y sin tildes.",
+  "Suggested file name for the project": "Nombre de archivo sugerido",
+  "Suggested folder inside the project. It starts with Graphics for an image or Audio for a sound.":
+    "Carpeta sugerida dentro del proyecto. Empieza por Graphics si es una imagen o por Audio si es un sonido.",
+  "Suggested folder inside the project. It starts with Graphics if it is an image or Audio if it is a sound.":
+    "Carpeta sugerida dentro del proyecto. Empieza por Graphics si es una imagen o Audio si es un sonido.",
+  "Suggested tags": "Etiquetas sugeridas",
+  "The file format is not recognized.":
+    "No se reconoce el formato del archivo.",
+  "The file is still being checked.":
+    "Todavía se está comprobando el archivo.",
+  "The reason must be 1 to 280 characters long and a single line.":
+    "El motivo tiene que tener entre 1 y 280 caracteres y una sola línea.",
+  "To send to El Rincón de Kecleon, sign in.":
+    "Para enviar al Rincón de Kecleon inicia sesión",
+  "Type: {type}. The type cannot be changed.":
+    "Tipo: {type}. El tipo no se puede cambiar.",
+  "What do you want to send?": "¿Qué quieres enviar?",
+  "What you write is saved as a draft automatically. The file is not saved.":
+    "Lo que escribes se guarda como borrador automáticamente. El archivo no se guarda.",
+  "When replaced, a moderator will review the file before publishing it.":
+    "Al reemplazarlo, un moderador revisará el archivo antes de publicarlo.",
+  "You are asking to remove «{name}».":
+    "Vas a pedir la baja de «{name}».",
+  "You are asking to remove «{name}». A moderator will review the removal before the file is removed from El Rincón de Kecleon.":
+    "Vas a pedir la baja de «{name}». Un moderador revisará la baja antes de retirar el archivo de El Rincón de Kecleon.",
+  "You have not sent images or audio to El Rincón de Kecleon yet.":
+    "Todavía no has enviado imágenes ni audio a El Rincón de Kecleon.",
 };
