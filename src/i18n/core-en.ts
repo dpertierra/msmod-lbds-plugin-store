@@ -123,4 +123,40 @@ export const CORE_EN: Record<string, string> = {
     "{action} {name} {version} (dependency)",
   "{action} {name} {version}": "{action} {name} {version}",
   "y {count} más": "and {count} more",
+  "dest: tiene que ser una sola línea": "dest: must be a single line",
+  "dest: tiene que empezar por {root}": "dest: must start with {root}",
+  "dest: como máximo 4 segmentos en total":
+    "dest: at most 4 segments in total",
+  "dest: el segmento {position} no puede estar vacío":
+    "dest: segment {position} cannot be empty",
+  "dest: el segmento {position} no puede ser . ni ..":
+    "dest: segment {position} cannot be . or ..",
+  "dest: el segmento {position} tiene que tener entre 1 y 60 caracteres":
+    "dest: segment {position} must be 1 to 60 characters long",
+  "dest: el segmento {position} no puede contener \\":
+    "dest: segment {position} cannot contain \\",
+  'dest: el segmento {position} no puede contener <>:"|?* ni caracteres de control':
+    'dest: segment {position} cannot contain <>:"|?* or control characters',
+  "dest: el segmento {position} no puede terminar en punto ni en espacio":
+    "dest: segment {position} cannot end with a dot or a space",
+  "filename: tiene que ser una sola línea": "filename: must be a single line",
+  "filename: tiene que tener entre 1 y 80 caracteres":
+    "filename: must be 1 to 80 characters long",
+  'filename: no puede contener /, \\, caracteres de control ni <>:"|?*':
+    'filename: cannot contain /, \\, control characters or <>:"|?*',
+  "filename: tiene que terminar en {extensions}":
+    "filename: must end in {extensions}",
+  "filename: tiene que conservar la extensión del archivo guardado ({extension})":
+    "filename: must keep the stored file extension ({extension})",
+  "El archivo descargado no coincide con el del catálogo. No se ha instalado nada.":
+    "The downloaded file does not match the one in the catalog. Nothing has been installed.",
+  "El archivo no es válido: {error}": "The file is not valid: {error}",
+  "El archivo es de tipo {actual} y la ficha dice {expected}.":
+    "The file is of type {actual} and the entry says {expected}.",
+  "ya hay un archivo distinto en {path}":
+    "there is already a different file at {path}",
+  "Este archivo no está instalado desde aquí: no se sabe qué archivo borrar.":
+    "This file was not installed from here: there is no way to know which file to delete.",
+  "Este archivo no está instalado: no se puede reparar.":
+    "This file is not installed: it cannot be repaired.",
 };

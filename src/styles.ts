@@ -1482,6 +1482,105 @@ export const CSS = `
   border-color: var(--warning, #d9a441);
   color: var(--warning, #d9a441);
 }
+
+.lbds-asset-card {
+  cursor: default;
+}
+
+.lbds-asset-card .lbds-card-open::after {
+  display: none;
+}
+
+.lbds-asset-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 96px;
+  max-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+}
+
+.lbds-asset-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.lbds-asset-audio {
+  width: 100%;
+}
+
+.lbds-card-credits {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.lbds-asset-detail-content img {
+  cursor: default;
+}
+
+.lbds-asset-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+}
+
+.lbds-asset-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+
+.lbds-asset-image.lbds-pixelated {
+  image-rendering: pixelated;
+}
+
+.lbds-asset-license {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.lbds-asset-install {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.lbds-asset-install h3 {
+  margin: 0;
+}
+
+.lbds-asset-install-label {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.lbds-asset-install-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.lbds-asset-install-fields .ms-field input {
+  width: 100%;
+  box-sizing: border-box;
+}
 `;
 
 /** Injects the store stylesheet, refreshing it when it is out of date. */

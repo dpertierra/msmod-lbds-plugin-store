@@ -246,10 +246,12 @@ describe("createStoreDialog", () => {
 
     const body = fake.body();
     expect(body).not.toBeNull();
-    const [storeTab, submitTab] = tabs(body as HTMLElement);
+    const [storeTab, kecleonTab, submitTab] = tabs(body as HTMLElement);
     expect(storeTab?.textContent).toBe("Tienda");
+    expect(kecleonTab?.textContent).toBe("El Rincón de Kecleon");
     expect(submitTab?.textContent).toBe("Enviar");
     expect(storeTab?.getAttribute("aria-selected")).toBe("true");
+    expect(kecleonTab?.getAttribute("aria-selected")).toBe("false");
     expect(submitTab?.getAttribute("aria-selected")).toBe("false");
     expect(storeTab?.getAttribute("aria-controls")).toBe("lbds-panel-store");
     expect(
@@ -260,6 +262,7 @@ describe("createStoreDialog", () => {
 
     expect(fake.requests).toHaveLength(1);
     expect(storeTab?.getAttribute("aria-selected")).toBe("false");
+    expect(kecleonTab?.getAttribute("aria-selected")).toBe("false");
     expect(submitTab?.getAttribute("aria-selected")).toBe("true");
     expect(body?.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
     expect(body?.querySelector<HTMLElement>(".ms-login-intro")?.textContent).toBe(
@@ -462,21 +465,33 @@ describe("createStoreDialog", () => {
 
   it("moves between tabs with the arrow keys", () => {
     const fake = createFakeContext();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          format: 1,
+          generated_at: "2026-01-01T00:00:00.000Z",
+          assets: [],
+        }),
+      })),
+    );
     const dialog = createStoreDialog(fake.ctx, fakeStore());
 
     dialog.open();
     const body = fake.body() as HTMLElement;
-    const [storeTab, submitTab] = tabs(body);
+    const [storeTab, kecleonTab] = tabs(body);
 
     storeTab?.focus();
     if (storeTab !== undefined) {
       press(storeTab, "ArrowRight");
     }
-    expect(submitTab?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(submitTab);
+    expect(kecleonTab?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(kecleonTab);
 
-    if (submitTab !== undefined) {
-      press(submitTab, "ArrowLeft");
+    if (kecleonTab !== undefined) {
+      press(kecleonTab, "ArrowLeft");
     }
     expect(storeTab?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(storeTab);
@@ -495,12 +510,14 @@ describe("createStoreDialog", () => {
     const body = fake.body() as HTMLElement;
     expect(tabs(body).map((tab) => tab.textContent)).toEqual([
       "Tienda",
+      "El Rincón de Kecleon",
       "Enviar",
     ]);
 
     await sessions.set(SESSION);
     expect(tabs(body).map((tab) => tab.textContent)).toEqual([
       "Tienda",
+      "El Rincón de Kecleon",
       "Enviar",
       "Mis recursos",
     ]);
@@ -512,6 +529,7 @@ describe("createStoreDialog", () => {
     await sessions.clear();
     expect(tabs(body).map((tab) => tab.textContent)).toEqual([
       "Tienda",
+      "El Rincón de Kecleon",
       "Enviar",
     ]);
     const submit = tabs(body).find((tab) => tab.textContent === "Enviar");
@@ -534,6 +552,7 @@ describe("createStoreDialog", () => {
     const body = fake.body() as HTMLElement;
     expect(tabs(body).map((tab) => tab.textContent)).toEqual([
       "Tienda",
+      "El Rincón de Kecleon",
       "Enviar",
       "Mis recursos",
     ]);
@@ -550,6 +569,7 @@ describe("createStoreDialog", () => {
 
     expect(tabs(body).map((tab) => tab.textContent)).toEqual([
       "Store",
+      "El Rincón de Kecleon",
       "Submit",
       "My resources",
     ]);
@@ -560,7 +580,7 @@ describe("createStoreDialog", () => {
     dialog.dispose();
   });
 
-  it("moves between three tabs with circular arrows", async () => {
+  it("moves between the tabs with circular arrows", async () => {
     const fake = createFakeContext();
     vi.stubGlobal("fetch", vi.fn(async () => myResponse()));
     const sessions = createSessionStore(fake.ctx);
@@ -570,7 +590,7 @@ describe("createStoreDialog", () => {
 
     dialog.open();
     const body = fake.body() as HTMLElement;
-    const [storeTab, submitTab, mineTab] = tabs(body);
+    const [storeTab, kecleonTab, submitTab, mineTab] = tabs(body);
 
     if (storeTab !== undefined) {
       storeTab.focus();
@@ -584,6 +604,16 @@ describe("createStoreDialog", () => {
     }
     expect(storeTab?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(storeTab);
+
+    if (storeTab !== undefined) {
+      press(storeTab, "ArrowRight");
+    }
+    expect(kecleonTab?.getAttribute("aria-selected")).toBe("true");
+
+    if (kecleonTab !== undefined) {
+      press(kecleonTab, "ArrowRight");
+    }
+    expect(submitTab?.getAttribute("aria-selected")).toBe("true");
 
     if (submitTab !== undefined) {
       press(submitTab, "ArrowRight");
@@ -616,7 +646,8 @@ describe("createStoreDialog", () => {
 
       dialog.open();
       const body = fake.body() as HTMLElement;
-      const [storeTab, submitTab] = tabs(body);
+      const storeTab = body.querySelector<HTMLButtonElement>("#lbds-tab-store");
+      const submitTab = body.querySelector<HTMLButtonElement>("#lbds-tab-submit");
 
       submitTab?.click();
       expect(submitTab?.getAttribute("aria-selected")).toBe("true");
