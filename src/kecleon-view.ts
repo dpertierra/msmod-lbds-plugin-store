@@ -17,6 +17,8 @@ import type { AssetStore, AssetSnapshot } from "./asset-store.js";
 import { createSheetUi } from "./dialog.js";
 import type { SheetUi } from "./dialog.js";
 import { tr } from "./i18n.js";
+import { createSessionStore } from "./session-store.js";
+import type { SessionStore } from "./session-store.js";
 import { ensureStyles } from "./styles.js";
 import type { Store } from "./store.js";
 import type { ModContext } from "./vendor/mod-api.js";
@@ -90,16 +92,26 @@ export interface KecleonView {
   requestClose(proceed: () => void): boolean;
 }
 
+export interface KecleonViewOptions {
+  sessions?: SessionStore;
+  onEditAsset?(assetId: string): void;
+}
+
 export function mountKecleonView(
   ctx: ModContext,
   store: Store,
   assets: AssetStore,
   host: HTMLElement,
+  options: KecleonViewOptions = {},
 ): KecleonView {
   const doc = host.ownerDocument;
   ensureStyles(doc);
   host.classList.add("lbds-store", "lbds-kecleon");
   const sheet: SheetUi = createSheetUi(host);
+  const sessions = options.sessions ?? createSessionStore(ctx);
+  if (options.sessions === undefined) {
+    void sessions.load();
+  }
 
   let query = "";
   let tagFilter = "";
@@ -291,6 +303,16 @@ export function mountKecleonView(
     detailDraft = recordTarget(record, asset);
   }
 
+  function isAuthor(asset: Asset): boolean {
+    const session = sessions.current();
+    const username =
+      session?.account.user?.username.trim().toLowerCase() ?? "";
+    if (username === "" || asset.gitlab_user === null) {
+      return false;
+    }
+    return asset.gitlab_user.trim().toLowerCase() === username;
+  }
+
   function renderDetail(): void {
     if (detailAssetId === null || detailLayer === null) {
       return;
@@ -322,6 +344,14 @@ export function mountKecleonView(
         void runUninstall(asset);
       },
       onBack: closeDetail,
+      ...(isAuthor(asset)
+        ? {
+            onEdit(): void {
+              closeDetail();
+              options.onEditAsset?.(asset.id);
+            },
+          }
+        : {}),
       openUrl(url: string): void {
         void ctx.ui.openUrl(url);
       },
@@ -651,6 +681,7 @@ export function mountKecleonView(
 
   const unsubscribeAssets = assets.subscribe(render);
   const unsubscribeStore = store.subscribe(render);
+  const unsubscribeSessions = sessions.subscribe(render);
   void store.load();
   void assets.load();
   render();
@@ -668,6 +699,7 @@ export function mountKecleonView(
     dispose(): void {
       unsubscribeAssets();
       unsubscribeStore();
+      unsubscribeSessions();
       clearInterval(timer);
       sheet.close();
       detailLayer?.remove();

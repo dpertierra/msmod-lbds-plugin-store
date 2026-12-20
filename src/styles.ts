@@ -1581,6 +1581,87 @@ export const CSS = `
   width: 100%;
   box-sizing: border-box;
 }
+
+.ms-asset-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ms-tag-suggestion {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ms-tag-suggestion:hover,
+.ms-tag-suggestion:focus-visible {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.ms-asset-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+}
+
+.ms-asset-preview-media {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.ms-asset-preview audio {
+  width: 100%;
+}
+
+.ms-asset-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.ms-my-asset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.ms-my-asset-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 120px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
 `;
 
 /** Injects the store stylesheet, refreshing it when it is out of date. */

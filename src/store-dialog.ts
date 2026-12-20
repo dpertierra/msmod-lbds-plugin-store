@@ -65,6 +65,7 @@ export function createStoreDialog(
   let tablist: HTMLElement | null = null;
   let tabs: Partial<Record<StoreTab, HTMLButtonElement>> | null = null;
   let initialVersionFor: string | null = null;
+  let pendingAssetEditId: string | null = null;
   let sessionExpired = false;
 
   function visibleTabs(): StoreTab[] {
@@ -113,23 +114,36 @@ export function createStoreDialog(
     if (tab === "store") {
       activeView = mountStoreView(ctx, store, panel);
     } else if (tab === "kecleon") {
-      activeView = mountKecleonView(ctx, store, assets, panel);
+      activeView = mountKecleonView(ctx, store, assets, panel, {
+        sessions,
+        onEditAsset(assetId: string): void {
+          pendingAssetEditId = assetId;
+          if (!selectTab("mine")) {
+            pendingAssetEditId = null;
+          }
+        },
+      });
     } else if (tab === "submit") {
       const options = {
         initialVersionFor: initialVersionFor ?? undefined,
         sessionExpired,
         managementCodes: codes,
+        assets,
       };
       initialVersionFor = null;
       sessionExpired = false;
       activeView = mountSubmitView(ctx, store, sessions, panel, options);
     } else {
+      const openAssetEditId = pendingAssetEditId ?? undefined;
+      pendingAssetEditId = null;
       activeView = mountMyView(ctx, sessions, panel, {
         onUploadVersion(resourceId: string): void {
           initialVersionFor = resourceId;
           selectTab("submit");
         },
         managementCodes: codes,
+        assets,
+        openAssetEditId,
       });
     }
   }

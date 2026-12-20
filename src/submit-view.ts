@@ -12,7 +12,11 @@ import type {
   FichaType,
   PluginFolder,
 } from "@la-base-de-sky/catalog-core";
-import { TAG_PATTERN } from "@la-base-de-sky/catalog-schema";
+import {
+  TAG_PATTERN,
+  detectAssetFormat,
+  type AssetKind,
+} from "@la-base-de-sky/catalog-schema";
 
 import { accountLabel, startLogin } from "./account.js";
 import type {
@@ -22,6 +26,20 @@ import type {
   LoginState,
 } from "./account.js";
 import { apiRequest } from "./api.js";
+import {
+  assetFormCatalog,
+  assetNewFormData,
+  assetServiceErrorMessage,
+  assetTagSuggestions as tagSuggestionsFromAssets,
+  checkAssetUpload,
+  defaultAssetDest,
+  destSuggestions,
+  parseAssetTags,
+  validateAssetForm,
+} from "./asset-form.js";
+import type { AssetFormInput } from "./asset-form.js";
+import type { AssetStore } from "./asset-store.js";
+import { fetchAssetIndex } from "./asset-store.js";
 import { tr } from "./i18n.js";
 import {
   extractImageSources,
@@ -44,11 +62,15 @@ import type { SubmissionInput, SubmissionType } from "./ficha-payload.js";
 import { ensureStyles } from "./styles.js";
 import { createTypeIcon } from "./type-icon.js";
 import {
+  ASSET_DRAFT_KEY,
+  createAssetDraft,
+  isAssetDraftEmpty,
   isSubmitDraftEmpty,
+  parseAssetDraft,
   parseSubmitDraft,
   SUBMIT_DRAFT_KEY,
 } from "./submit-draft.js";
-import type { SubmitDraft } from "./submit-draft.js";
+import type { AssetDraft, SubmitDraft } from "./submit-draft.js";
 import type { ModContext } from "./vendor/mod-api.js";
 
 const MAX_SCREENSHOTS = 8;
@@ -63,6 +85,7 @@ const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
 
 type Mode = "new" | "version";
 type ZipSource = "project" | "file";
+type SubmitKind = "resource" | "asset";
 
 interface MyResource {
   id: string;
@@ -108,6 +131,8 @@ export interface SubmitViewOptions {
   sessionExpired?: boolean;
   /** Store for the anonymous-submission management code. */
   managementCodes?: ManagementCodeStore;
+  /** Shared El Rincón de Kecleon index for tag suggestions. */
+  assets?: AssetStore;
 }
 
 function paragraph(
@@ -281,6 +306,7 @@ export function mountSubmitView(
   let login: LoginHandle | null = null;
 
   let mode: Mode = "new";
+  let submitKind: SubmitKind = "resource";
   let source: ZipSource | null = null;
   let type: SubmissionType = "plugin";
   let version = "1.0";
@@ -305,6 +331,33 @@ export function mountSubmitView(
   let zipFile: File | null = null;
   let zipBytes: Uint8Array | null = null;
   let screenshots: ScreenshotItem[] = [];
+
+  const assetFields = {
+    name: "",
+    description: "",
+    tags: "",
+    credits: "",
+    license: "",
+    dest: "",
+    filename: "",
+  };
+  let assetFile: File | null = null;
+  let assetBytes: Uint8Array | null = null;
+  let assetKind: AssetKind | "" = "";
+  let assetPreviewUrl: string | null = null;
+  let assetFilenameAuto = true;
+  let assetDestAuto = true;
+  let assetSending = false;
+  let assetSuccess: { id: string; issueUrl: string } | null = null;
+  let assetFieldErrors: Record<string, string> = {};
+  let assetSummaryMessages: string[] = [];
+  let assetTagOptions: string[] = [];
+  let assetSuggestionsRequested = false;
+  let assetDraftRestored = false;
+  let assetDraftLoadStarted = false;
+  let assetDraftSubmitted = false;
+  let assetDraftTimer: ReturnType<typeof setTimeout> | null = null;
+  let assetFileToken = 0;
 
   let dirty = false;
   let sending = false;
@@ -511,6 +564,166 @@ export function mountSubmitView(
     sent = false;
     dirty = false;
     success = null;
+  }
+
+  function cancelAssetDraftTimer(): void {
+    if (assetDraftTimer !== null) {
+      clearTimeout(assetDraftTimer);
+      assetDraftTimer = null;
+    }
+  }
+
+  function assetFieldsEmpty(): boolean {
+    for (const value of Object.values(assetFields)) {
+      if (value !== "") {
+        return false;
+      }
+    }
+    return assetKind === "";
+  }
+
+  function currentAssetDraft(): AssetDraft {
+    return createAssetDraft(assetKind, { ...assetFields });
+  }
+
+  function writeAssetDraft(): void {
+    if (disposed || assetDraftSubmitted || assetSuccess !== null) {
+      return;
+    }
+    const draft = currentAssetDraft();
+    if (isAssetDraftEmpty(draft)) {
+      void ctx.storage.delete(ASSET_DRAFT_KEY).catch(() => {});
+      return;
+    }
+    void ctx.storage.set(ASSET_DRAFT_KEY, draft).catch(() => {});
+  }
+
+  function scheduleAssetDraftSave(): void {
+    if (
+      disposed ||
+      assetDraftSubmitted ||
+      assetSuccess !== null ||
+      submitKind !== "asset"
+    ) {
+      return;
+    }
+    cancelAssetDraftTimer();
+    assetDraftTimer = setTimeout(() => {
+      assetDraftTimer = null;
+      writeAssetDraft();
+    }, 400);
+  }
+
+  function flushAssetDraft(): void {
+    if (assetDraftTimer === null) {
+      return;
+    }
+    cancelAssetDraftTimer();
+    writeAssetDraft();
+  }
+
+  function maybeLoadAssetDraft(): void {
+    if (assetDraftLoadStarted || disposed) {
+      return;
+    }
+    assetDraftLoadStarted = true;
+    void (async () => {
+      let stored: unknown;
+      try {
+        stored = await ctx.storage.get<unknown>(ASSET_DRAFT_KEY);
+      } catch {
+        stored = null;
+      }
+      if (disposed) {
+        return;
+      }
+      const draft = parseAssetDraft(stored);
+      if (
+        draft !== null &&
+        !isAssetDraftEmpty(draft) &&
+        assetFieldsEmpty() &&
+        assetSuccess === null
+      ) {
+        assetFields.name = draft.fields.name;
+        assetFields.description = draft.fields.description;
+        assetFields.tags = draft.fields.tags;
+        assetFields.credits = draft.fields.credits;
+        assetFields.license = draft.fields.license;
+        assetFields.dest = draft.fields.dest;
+        assetFields.filename = draft.fields.filename;
+        assetKind = draft.kind;
+        assetFilenameAuto = draft.fields.filename.trim() === "";
+        assetDestAuto = draft.fields.dest.trim() === "";
+        assetDraftRestored = true;
+        render();
+      }
+    })();
+  }
+
+  function revokeAssetPreview(): void {
+    if (assetPreviewUrl !== null) {
+      URL.revokeObjectURL(assetPreviewUrl);
+      assetPreviewUrl = null;
+    }
+  }
+
+  function resetAssetFields(): void {
+    cancelAssetDraftTimer();
+    assetDraftRestored = false;
+    assetFields.name = "";
+    assetFields.description = "";
+    assetFields.tags = "";
+    assetFields.credits = "";
+    assetFields.license = "";
+    assetFields.dest = "";
+    assetFields.filename = "";
+    assetFile = null;
+    assetBytes = null;
+    assetKind = "";
+    assetFilenameAuto = true;
+    assetDestAuto = true;
+    assetFieldErrors = {};
+    assetSummaryMessages = [];
+    revokeAssetPreview();
+    assetFileToken += 1;
+  }
+
+  function discardAssetDraft(): void {
+    resetAssetFields();
+    assetDraftSubmitted = false;
+    void ctx.storage.delete(ASSET_DRAFT_KEY).catch(() => {});
+    render();
+  }
+
+  function ensureAssetSuggestions(): void {
+    if (assetSuggestionsRequested) {
+      return;
+    }
+    assetSuggestionsRequested = true;
+    void (async () => {
+      let index = null;
+      try {
+        if (options.assets !== undefined) {
+          await options.assets.load();
+          index = options.assets.snapshot.index;
+        } else {
+          index = await fetchAssetIndex();
+        }
+      } catch {
+        index = null;
+      }
+      if (disposed || index === null) {
+        return;
+      }
+      const tags = tagSuggestionsFromAssets(index.assets);
+      if (tags.length === 0) {
+        return;
+      }
+      assetTagOptions = tags;
+      if (submitKind === "asset") {
+        render();
+      }
+    })();
   }
 
   async function handleUnauthorized(): Promise<void> {
@@ -2220,6 +2433,906 @@ export function mountSubmitView(
     root.append(header);
   }
 
+  function readAssetInput(): AssetFormInput {
+    const read = (field: keyof typeof assetFields): string => {
+      const element = renderedRoot?.querySelector<
+        HTMLInputElement | HTMLTextAreaElement
+      >(`#ms-asset-form [data-field="${field}"]`);
+      if (element !== undefined && element !== null) {
+        assetFields[field] = element.value;
+      }
+      return assetFields[field];
+    };
+    return {
+      kind: assetKind,
+      name: read("name"),
+      description: read("description"),
+      tags: read("tags"),
+      credits: read("credits"),
+      license: read("license"),
+      dest: read("dest"),
+      filename: read("filename"),
+    };
+  }
+
+  function clearAssetFieldError(field: string): void {
+    delete assetFieldErrors[field];
+    const error = renderedRoot?.querySelector<HTMLElement>(
+      `#ms-asset-form [data-error-for="${field}"]`,
+    );
+    if (error !== undefined && error !== null) {
+      error.textContent = "";
+      error.hidden = true;
+    }
+    for (const control of renderedRoot?.querySelectorAll<HTMLElement>(
+      `#ms-asset-form [data-field="${field}"]`,
+    ) ?? []) {
+      control.removeAttribute("aria-invalid");
+    }
+  }
+
+  function assetKindLabel(kind: AssetKind | ""): string {
+    if (kind === "image") {
+      return tr("Image");
+    }
+    if (kind === "audio") {
+      return tr("Audio");
+    }
+    return tr("No file");
+  }
+
+  function assetTextControl(
+    doc: Document,
+    id: string,
+    field: keyof typeof assetFields,
+    multiline = false,
+    maxlength?: number,
+  ): HTMLInputElement | HTMLTextAreaElement {
+    const control = multiline
+      ? textarea(doc, id, field, assetFields[field], maxlength)
+      : input(doc, id, field, assetFields[field]);
+    control.addEventListener("input", () => {
+      assetFields[field] = control.value;
+      if (field === "filename") {
+        assetFilenameAuto = false;
+      }
+      if (field === "dest") {
+        assetDestAuto = false;
+      }
+      clearAssetFieldError(field);
+      if (field === "description") {
+        const counter = renderedRoot?.querySelector<HTMLElement>(
+          "#ms-asset-description-counter",
+        );
+        if (counter !== undefined && counter !== null) {
+          counter.textContent = `${control.value.length}/280`;
+        }
+      }
+      refreshAssetPreview();
+      scheduleAssetDraftSave();
+    });
+    return control;
+  }
+
+  function refreshAssetPreview(): void {
+    const container = renderedRoot?.querySelector<HTMLElement>(
+      "#ms-asset-preview",
+    );
+    if (container === undefined || container === null) {
+      return;
+    }
+    const doc = container.ownerDocument;
+    const nodes: HTMLElement[] = [];
+    if (assetFile === null) {
+      nodes.push(
+        paragraph(
+          doc,
+          tr("Choose a file to see the preview."),
+          "ms-help",
+        ),
+      );
+      container.replaceChildren(...nodes);
+      return;
+    }
+    if (assetKind === "image" && assetPreviewUrl !== null) {
+      const image = doc.createElement("img");
+      image.className = "ms-asset-preview-media";
+      image.src = assetPreviewUrl;
+      image.alt = assetFields.name.trim() || assetFile.name;
+      nodes.push(image);
+    } else if (assetKind === "audio" && assetPreviewUrl !== null) {
+      const audio = doc.createElement("audio");
+      audio.controls = true;
+      audio.preload = "metadata";
+      audio.src = assetPreviewUrl;
+      audio.setAttribute(
+        "aria-label",
+        tr("Listen to {name}", {
+          name: assetFields.name.trim() || assetFile.name,
+        }),
+      );
+      nodes.push(audio);
+    } else {
+      nodes.push(
+        paragraph(
+          doc,
+          tr("The file format is not recognized."),
+          "ms-help",
+        ),
+      );
+    }
+    nodes.push(
+      paragraph(
+        doc,
+        `${assetKindLabel(assetKind)} · ${
+          assetFields.name.trim() || assetFile.name
+        }`,
+        "ms-help",
+      ),
+    );
+    container.replaceChildren(...nodes);
+  }
+
+  async function applyAssetFile(
+    file: File | null,
+    preloadedBytes?: Uint8Array,
+  ): Promise<void> {
+    const token = ++assetFileToken;
+    delete assetFieldErrors["file"];
+    delete assetFieldErrors["filename"];
+    delete assetFieldErrors["kind"];
+    if (file === null) {
+      assetFile = null;
+      assetBytes = null;
+      assetKind = "";
+      revokeAssetPreview();
+      render();
+      scheduleAssetDraftSave();
+      return;
+    }
+
+    let bytes = preloadedBytes ?? null;
+    if (bytes === null) {
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch {
+        bytes = null;
+      }
+    }
+    if (disposed || token !== assetFileToken) {
+      return;
+    }
+    assetFile = file;
+    assetBytes = bytes;
+    assetKind =
+      bytes === null ? "" : (detectAssetFormat(bytes)?.kind ?? "");
+    if (assetFilenameAuto || assetFields.filename.trim() === "") {
+      assetFields.filename = file.name;
+      assetFilenameAuto = true;
+    }
+    if (
+      assetKind !== "" &&
+      (assetDestAuto || assetFields.dest.trim() === "")
+    ) {
+      assetFields.dest = defaultAssetDest(assetKind);
+      assetDestAuto = true;
+    }
+    if (bytes !== null) {
+      const check = checkAssetUpload(
+        bytes,
+        assetFields.filename.trim() || file.name,
+      );
+      if (!check.ok) {
+        assetFieldErrors[check.field] = check.error;
+        if (
+          check.field === "filename" &&
+          assetFieldErrors["file"] === undefined
+        ) {
+          assetFieldErrors["file"] = check.error;
+        }
+      }
+    }
+    revokeAssetPreview();
+    assetPreviewUrl = URL.createObjectURL(file);
+    render();
+    scheduleAssetDraftSave();
+  }
+
+  async function chooseAssetFromProject(): Promise<void> {
+    const picker = ctx.ui.showFilePicker;
+    if (picker === undefined) {
+      return;
+    }
+    const root = gameRoot();
+    if (root === null) {
+      return;
+    }
+    const chosen = await picker({
+      multiple: false,
+      filters: [
+        {
+          name: "Images and audio",
+          extensions: [
+            "png",
+            "jpg",
+            "jpeg",
+            "gif",
+            "bmp",
+            "ogg",
+            "mp3",
+            "wav",
+            "mid",
+          ],
+        },
+      ],
+    });
+    if (disposed || chosen === null || chosen.length === 0) {
+      return;
+    }
+    const absolute = chosen[0];
+    if (absolute === undefined) {
+      return;
+    }
+    const relative = toProjectPath(root, absolute);
+    if (relative === null) {
+      assetFieldErrors["file"] = tr(
+        "{path} is not inside the project.",
+        { path: absolute },
+      );
+      render();
+      return;
+    }
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = await store.fs.readFile(relative);
+    } catch {
+      bytes = null;
+    }
+    if (disposed) {
+      return;
+    }
+    if (bytes === null) {
+      assetFieldErrors["file"] = tr("Could not read the project file.");
+      render();
+      return;
+    }
+    const name = relative.split("/").pop() ?? relative;
+    const file = new File([bytes as unknown as BlobPart], name);
+    await applyAssetFile(file, bytes);
+  }
+
+  function validateAssetInput(): Record<string, string> {
+    const input = readAssetInput();
+    const errors = validateAssetForm(input);
+    if (assetFile === null) {
+      errors["file"] = tr("Choose the file you want to send.");
+    } else if (assetBytes === null) {
+      errors["file"] = tr("The file is still being checked.");
+    } else {
+      const check = checkAssetUpload(
+        assetBytes,
+        input.filename.trim() || assetFile.name,
+      );
+      if (!check.ok) {
+        if (errors[check.field] === undefined) {
+          errors[check.field] = check.error;
+        }
+        if (check.field === "filename" && errors["file"] === undefined) {
+          errors["file"] = check.error;
+        }
+      }
+    }
+    return errors;
+  }
+
+  function applyAssetServerError(
+    error: string,
+    serverFields: Record<string, string>,
+  ): void {
+    const known = new Set([
+      "kind",
+      "name",
+      "description",
+      "tags",
+      "credits",
+      "license",
+      "dest",
+      "filename",
+      "file",
+      "catalog",
+    ]);
+    for (const [field, message] of Object.entries(serverFields)) {
+      if (field === "catalog" || known.has(field)) {
+        assetFieldErrors[field] = message;
+      } else {
+        assetSummaryMessages.push(`${field}: ${message}`);
+      }
+    }
+    if (Object.keys(serverFields).length === 0) {
+      assetSummaryMessages.push(error);
+    }
+  }
+
+  async function submitAsset(): Promise<void> {
+    if (assetSending || disposed) {
+      return;
+    }
+    if (sessions.current() === null) {
+      render();
+      return;
+    }
+    assetFieldErrors = {};
+    assetSummaryMessages = [];
+    const input = readAssetInput();
+    assetFieldErrors = validateAssetInput();
+    if (Object.keys(assetFieldErrors).length > 0) {
+      render();
+      return;
+    }
+    if (assetFile === null) {
+      return;
+    }
+
+    const data = assetNewFormData(assetFormCatalog(input), assetFile);
+    const token = sessions.current()?.token ?? null;
+    assetSending = true;
+    render();
+    const result = await apiRequest<{ id?: string; issue_url?: string }>(
+      "/assets",
+      {
+        method: "POST",
+        token,
+        form: data,
+      },
+    );
+    assetSending = false;
+    if (disposed) {
+      return;
+    }
+    if (!result.ok) {
+      if (result.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+      applyAssetServerError(result.error, result.fields);
+      render();
+      return;
+    }
+    assetDraftSubmitted = true;
+    cancelAssetDraftTimer();
+    void ctx.storage.delete(ASSET_DRAFT_KEY).catch(() => {});
+    revokeAssetPreview();
+    assetSuccess = {
+      id: typeof result.data.id === "string" ? result.data.id : "",
+      issueUrl:
+        typeof result.data.issue_url === "string"
+          ? result.data.issue_url
+          : "",
+    };
+    dirty = false;
+    render();
+  }
+
+  function paintAssetErrors(): void {
+    const root = renderedRoot;
+    if (root === null) {
+      return;
+    }
+    const form = root.querySelector<HTMLElement>("#ms-asset-form");
+    if (form === null) {
+      return;
+    }
+    const messages = [
+      ...assetSummaryMessages,
+      ...Object.entries(assetFieldErrors)
+        .filter(([, message]) => message.trim() !== "")
+        .map(([field, message]) => `${fieldLabel(field)}: ${message}`),
+    ];
+    let summary = form.querySelector<HTMLElement>(".ms-summary");
+    if (messages.length > 0) {
+      if (summary === null) {
+        summary = form.ownerDocument.createElement("div");
+        summary.className = "ms-summary";
+        summary.setAttribute("role", "alert");
+        summary.tabIndex = -1;
+        form.prepend(summary);
+      }
+      const list = form.ownerDocument.createElement("ul");
+      for (const message of messages) {
+        const item = form.ownerDocument.createElement("li");
+        item.textContent = message;
+        list.append(item);
+      }
+      summary.replaceChildren(list);
+      summary.hidden = false;
+    } else if (summary !== null) {
+      summary.hidden = true;
+      summary.replaceChildren();
+    }
+    for (const error of form.querySelectorAll<HTMLElement>(
+      "[data-error-for]",
+    )) {
+      const field = error.dataset["errorFor"] ?? "";
+      const message = assetFieldErrors[field] ?? "";
+      error.textContent = message;
+      error.hidden = message === "";
+    }
+    for (const control of form.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >("[data-field]")) {
+      const field = control.dataset["field"] ?? "";
+      if (assetFieldErrors[field] !== undefined) {
+        control.setAttribute("aria-invalid", "true");
+      } else {
+        control.removeAttribute("aria-invalid");
+      }
+    }
+  }
+
+  function renderKindSelector(doc: Document, container: HTMLElement): void {
+    const wrapper = doc.createElement("div");
+    wrapper.className = "ms-submit-mode ms-submit-kind";
+    const picker = select(doc, "ms-submit-kind", "submitKind", [
+      { value: "resource", label: tr("Plugin or pack") },
+      { value: "asset", label: tr("Loose image or sound") },
+    ]);
+    picker.value = submitKind;
+    picker.addEventListener("change", () => {
+      submitKind = picker.value === "asset" ? "asset" : "resource";
+      if (submitKind === "asset") {
+        maybeLoadAssetDraft();
+        if (sessions.current() !== null) {
+          ensureAssetSuggestions();
+        }
+      }
+      render();
+    });
+    wrapper.append(setting(doc, tr("What do you want to send?"), picker));
+    container.append(wrapper);
+  }
+
+  function renderAssetLogin(doc: Document, root: HTMLElement): void {
+    const container = doc.createElement("div");
+    container.className = "ms-login ms-asset-login";
+    const notice = paragraph(
+      doc,
+      tr("To send to El Rincón de Kecleon, sign in."),
+      "ms-notice danger",
+    );
+    notice.setAttribute("role", "alert");
+    container.append(notice);
+    if (authExpired) {
+      const expired = paragraph(
+        doc,
+        tr("Your session has expired. Sign in again."),
+        "ms-help",
+      );
+      container.append(expired);
+    }
+    if (authMessage !== null) {
+      const message = paragraph(doc, authMessage, "ms-notice danger");
+      message.setAttribute("role", "alert");
+      container.append(message);
+    }
+    if (loginView !== null && loginView.state === "waiting") {
+      container.append(
+        paragraph(
+          doc,
+          tr(
+            "The browser has opened. Check that the code you see there is this one:",
+          ),
+          "ms-login-intro",
+        ),
+      );
+      const code = doc.createElement("p");
+      code.className = "ms-code";
+      code.textContent = loginView.userCode;
+      const again = button(doc, tr("Open again"));
+      const verifyUrl = loginView.verifyUrl;
+      again.addEventListener("click", () => {
+        void ctx.ui.openUrl(verifyUrl);
+      });
+      const cancel = button(doc, tr("Cancel"), "ms-btn secondary");
+      cancel.addEventListener("click", cancelLogin);
+      container.append(
+        code,
+        paragraph(
+          doc,
+          tr("Waiting for you to confirm in the browser…"),
+          "ms-help",
+        ),
+        actionRow(doc, again, cancel),
+      );
+      root.append(container);
+      return;
+    }
+    if (loginView !== null && loginView.state === "expired") {
+      container.append(
+        paragraph(doc, tr("The code has expired."), "ms-error"),
+      );
+    } else if (loginView !== null && loginView.state === "error") {
+      const message = paragraph(doc, loginView.message, "ms-notice danger");
+      message.setAttribute("role", "alert");
+      container.append(message);
+    }
+    const signIn = button(doc, tr("Sign in"), "ms-btn primary");
+    signIn.addEventListener("click", () => {
+      beginLogin("account");
+    });
+    container.append(actionRow(doc, signIn));
+    root.append(container);
+  }
+
+  function renderAssetSuccess(doc: Document, root: HTMLElement): void {
+    if (assetSuccess === null) {
+      return;
+    }
+    const container = doc.createElement("div");
+    container.className = "ms-success";
+    container.tabIndex = -1;
+    container.append(
+      paragraph(
+        doc,
+        tr(
+          "File sent. A moderator will review it before publishing it; it is not published immediately.",
+        ),
+        "ms-success-message",
+      ),
+    );
+    if (assetSuccess.id !== "") {
+      container.append(
+        paragraph(
+          doc,
+          tr("Identifier: {id}", { id: assetSuccess.id }),
+          "ms-help",
+        ),
+      );
+    }
+    const actions = doc.createElement("div");
+    actions.className = "ms-actions";
+    if (assetSuccess.issueUrl !== "") {
+      const issueUrl = assetSuccess.issueUrl;
+      const view = button(doc, tr("View the request"), "ms-btn primary");
+      view.addEventListener("click", () => {
+        void ctx.ui.openUrl(issueUrl);
+      });
+      actions.append(view);
+      const urlLine = doc.createElement("p");
+      urlLine.className = "ms-help";
+      const anchor = doc.createElement("a");
+      anchor.href = issueUrl;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = issueUrl;
+      anchor.addEventListener("click", (event) => {
+        event.preventDefault();
+        void ctx.ui.openUrl(issueUrl);
+      });
+      urlLine.append(anchor);
+      container.append(urlLine);
+    }
+    const again = button(doc, tr("Send another"), "ms-btn secondary");
+    again.addEventListener("click", () => {
+      assetSuccess = null;
+      assetDraftSubmitted = false;
+      resetAssetFields();
+      dirty = false;
+      render();
+      void ctx.storage.delete(ASSET_DRAFT_KEY).catch(() => {});
+    });
+    actions.append(again);
+    container.append(actions);
+    root.append(container);
+    container.focus();
+  }
+
+  function renderAssetForm(doc: Document, container: HTMLElement): void {
+    const form = doc.createElement("div");
+    form.className = "ms-submit-form ms-asset-form";
+    form.id = "ms-asset-form";
+
+    if (assetDraftRestored) {
+      const notice = doc.createElement("div");
+      notice.className = "ms-notice ms-draft-notice";
+      notice.setAttribute("role", "status");
+      const discard = button(doc, tr("Discard draft"), "ms-btn secondary");
+      discard.addEventListener("click", discardAssetDraft);
+      notice.append(
+        paragraph(
+          doc,
+          tr("A saved draft has been restored. The file is not saved."),
+        ),
+        discard,
+      );
+      form.append(notice);
+    }
+    form.append(
+      paragraph(
+        doc,
+        tr(
+          "What you write is saved as a draft automatically. The file is not saved.",
+        ),
+        "ms-help ms-draft-help",
+      ),
+    );
+
+    const fileSection = section(doc, tr("File"));
+    const fileInput = input(doc, "asset-file", "file", "", "file");
+    fileInput.accept =
+      ".png,.jpg,.jpeg,.gif,.bmp,.ogg,.mp3,.wav,.mid,image/png,image/jpeg,image/gif,image/bmp,audio/ogg,audio/mpeg,audio/wav,audio/midi";
+    fileInput.setAttribute(
+      "aria-describedby",
+      "ms-asset-file-help asset-file-error",
+    );
+    fileInput.addEventListener("change", () => {
+      const selected = fileInput.files?.[0] ?? null;
+      void applyAssetFile(selected);
+    });
+    const fileField = setting(
+      doc,
+      tr("File"),
+      fileInput,
+      {
+        id: "ms-asset-file-help",
+        text: tr(
+          "PNG, JPG, GIF or BMP images (max 5 MiB) or OGG, MP3, WAV or MID audio (max 10 MiB).",
+        ),
+      },
+      "file",
+    );
+    fileSection.append(fileField);
+    if (assetFile !== null) {
+      fileSection.append(
+        paragraph(
+          doc,
+          tr("Selected file: {name}", { name: assetFile.name }),
+          "ms-help",
+        ),
+      );
+    }
+    const picker = ctx.ui.showFilePicker;
+    if (picker !== undefined) {
+      const fromProject = button(
+        doc,
+        tr("Choose from the project…"),
+        "ms-btn",
+      );
+      fromProject.disabled = gameRoot() === null || assetSending;
+      fromProject.addEventListener("click", () => {
+        void chooseAssetFromProject();
+      });
+      fileSection.append(actionRow(doc, fromProject));
+    }
+    const kindError = paragraph(doc, "", "ms-error");
+    kindError.hidden = true;
+    kindError.dataset["errorFor"] = "kind";
+    fileSection.append(
+      kindError,
+      paragraph(
+        doc,
+        tr("Detected type: {kind}", {
+          kind: assetKindLabel(assetKind),
+        }),
+        "ms-help",
+      ),
+    );
+    form.append(fileSection);
+
+    const dataSection = section(doc, tr("Data"));
+    const name = assetTextControl(doc, "asset-name", "name");
+    name.maxLength = 80;
+    name.required = true;
+    describe(name, "asset-name-error");
+    dataSection.append(
+      setting(doc, tr("Name"), name, undefined, "name"),
+    );
+
+    const description = assetTextControl(
+      doc,
+      "asset-description",
+      "description",
+      true,
+      280,
+    );
+    describe(
+      description,
+      "ms-asset-description-counter",
+      "asset-description-error",
+    );
+    const descriptionCounter = paragraph(
+      doc,
+      `${assetFields.description.length}/280`,
+      "ms-help",
+    );
+    descriptionCounter.id = "ms-asset-description-counter";
+    dataSection.append(
+      setting(
+        doc,
+        tr("Description"),
+        description,
+        undefined,
+        "description",
+      ),
+      descriptionCounter,
+    );
+
+    const tags = assetTextControl(doc, "asset-tags", "tags");
+    describe(
+      tags,
+      "ms-asset-tags-help",
+      "asset-tags-suggestions",
+      "asset-tags-error",
+    );
+    const tagsField = setting(
+      doc,
+      tr("Tags"),
+      tags,
+      {
+        id: "ms-asset-tags-help",
+        text: tr(
+          "Separated by commas. They are saved in lowercase and without accents, for example: tree, autumn.",
+        ),
+      },
+      "tags",
+    );
+    const suggestions = doc.createElement("div");
+    suggestions.className = "ms-tag-suggestions";
+    suggestions.id = "asset-tags-suggestions";
+    suggestions.setAttribute("aria-label", tr("Suggested tags"));
+    for (const tag of assetTagOptions) {
+      const chip = button(doc, tag, "ms-tag-suggestion");
+      chip.dataset["tagSuggestion"] = tag;
+      chip.addEventListener("click", () => {
+        const current = parseAssetTags(assetFields.tags);
+        if (!current.includes(tag)) {
+          current.push(tag);
+        }
+        assetFields.tags = current.join(", ");
+        const field = renderedRoot?.querySelector<HTMLInputElement>(
+          "#asset-tags",
+        );
+        if (field !== undefined && field !== null) {
+          field.value = assetFields.tags;
+        }
+        clearAssetFieldError("tags");
+        refreshAssetPreview();
+        scheduleAssetDraftSave();
+      });
+      suggestions.append(chip);
+    }
+    tagsField.append(suggestions);
+    dataSection.append(tagsField);
+
+    const credits = assetTextControl(
+      doc,
+      "asset-credits",
+      "credits",
+      true,
+    );
+    credits.setAttribute("aria-required", "true");
+    describe(credits, "ms-asset-credits-help", "asset-credits-error");
+    dataSection.append(
+      setting(
+        doc,
+        tr("Credits (required)"),
+        credits,
+        {
+          id: "ms-asset-credits-help",
+          text: tr("One person or group per line"),
+        },
+        "credits",
+      ),
+    );
+
+    const license = assetTextControl(doc, "asset-license", "license");
+    license.setAttribute("list", "asset-license-options");
+    license.setAttribute("aria-required", "true");
+    describe(license, "asset-license-error");
+    const licenseField = setting(
+      doc,
+      tr("License (required)"),
+      license,
+      undefined,
+      "license",
+    );
+    const licenseOptions = doc.createElement("datalist");
+    licenseOptions.id = "asset-license-options";
+    for (const value of [
+      tr("Free use with credits"),
+      tr("Free use without credits"),
+      tr("CC BY 4.0"),
+      tr("Non-commercial use only, with credits"),
+    ]) {
+      const option = doc.createElement("option");
+      option.value = value;
+      licenseOptions.append(option);
+    }
+    licenseField.append(licenseOptions);
+    dataSection.append(licenseField);
+
+    const dest = assetTextControl(doc, "asset-dest", "dest");
+    dest.setAttribute("list", "asset-dest-options");
+    describe(dest, "ms-asset-dest-help", "asset-dest-error");
+    const destField = setting(
+      doc,
+      tr("Folder"),
+      dest,
+      {
+        id: "ms-asset-dest-help",
+        text: tr(
+          "Suggested folder inside the project. It starts with Graphics if it is an image or Audio if it is a sound.",
+        ),
+      },
+      "dest",
+    );
+    const destOptions = doc.createElement("datalist");
+    destOptions.id = "asset-dest-options";
+    for (const value of destSuggestions(assetKind)) {
+      const option = doc.createElement("option");
+      option.value = value;
+      destOptions.append(option);
+    }
+    destField.append(destOptions);
+    dataSection.append(destField);
+
+    const filename = assetTextControl(
+      doc,
+      "asset-filename",
+      "filename",
+    );
+    filename.maxLength = 80;
+    describe(filename, "ms-asset-filename-help", "asset-filename-error");
+    dataSection.append(
+      setting(
+        doc,
+        tr("Suggested file name for the project"),
+        filename,
+        {
+          id: "ms-asset-filename-help",
+          text: tr(
+            "Name with which it will be saved in the project. By default, the one from the uploaded file.",
+          ),
+        },
+        "filename",
+      ),
+    );
+    form.append(dataSection);
+
+    const previewSection = section(doc, tr("Preview"));
+    const preview = doc.createElement("div");
+    preview.id = "ms-asset-preview";
+    preview.className = "ms-asset-preview";
+    previewSection.append(preview);
+    form.append(previewSection);
+
+    const catalogError = paragraph(doc, "", "ms-error");
+    catalogError.hidden = true;
+    catalogError.dataset["errorFor"] = "catalog";
+    form.append(catalogError);
+
+    const actions = doc.createElement("div");
+    actions.className = "ms-actions ms-submit-actions";
+    const submit = button(
+      doc,
+      assetSending
+        ? tr("Sending…")
+        : tr("Send to El Rincón de Kecleon"),
+      "ms-btn primary",
+    );
+    submit.id = "ms-asset-submit";
+    submit.dataset["submit"] = "";
+    submit.disabled = assetSending;
+    submit.addEventListener("click", () => {
+      void submitAsset();
+    });
+    actions.append(submit);
+    form.append(actions);
+
+    container.append(form);
+    refreshAssetPreview();
+    paintAssetErrors();
+  }
+
   function render(): void {
     if (disposed) {
       return;
@@ -2236,13 +3349,28 @@ export function mountSubmitView(
 
     renderHeader(doc, root);
 
-    if (ticket !== null && success === null) {
-      renderTicketHeader(doc, root);
-    }
-
     if (success !== null) {
       renderSuccess(doc, root);
       return;
+    }
+    if (assetSuccess !== null) {
+      renderAssetSuccess(doc, root);
+      return;
+    }
+    renderKindSelector(doc, root);
+
+    if (submitKind === "asset") {
+      if (sessions.current() === null) {
+        renderAssetLogin(doc, root);
+        return;
+      }
+      ensureAssetSuggestions();
+      renderAssetForm(doc, root);
+      return;
+    }
+
+    if (ticket !== null) {
+      renderTicketHeader(doc, root);
     }
 
     if (sessions.current() === null && ticket === null) {
@@ -2729,7 +3857,22 @@ export function mountSubmitView(
   }
 
   function isDirty(): boolean {
+    if (assetSuccess !== null) {
+      return false;
+    }
     if (dirty) {
+      return true;
+    }
+    for (const value of Object.values(assetFields)) {
+      if (value.trim() !== "") {
+        return true;
+      }
+    }
+    if (
+      assetFile !== null ||
+      assetKind !== "" ||
+      assetDraftRestored
+    ) {
       return true;
     }
     for (const field of Object.keys(fields) as Array<keyof typeof fields>) {
@@ -2765,12 +3908,18 @@ export function mountSubmitView(
   // own confirm dialog instead: the safe choice takes the primary slot
   // and the destructive one the red-tinted cancel slot (labels swapped).
   function confirmDiscard(): void {
+    const message =
+      submitKind === "asset"
+        ? tr(
+            "If you leave, the text you have written is saved as a draft. The file is not saved.",
+          )
+        : tr(
+            "If you leave, the text you have written is saved as a draft. Images and the ZIP are not saved.",
+          );
     void ctx.ui
       .showConfirmDialog({
         title: tr("Leave the submission"),
-        message: tr(
-          "If you leave, the text you have written is saved as a draft. Images and the ZIP are not saved.",
-        ),
+        message,
         confirmLabel: tr("Keep editing"),
         cancelLabel: tr("Leave"),
       })
@@ -2780,6 +3929,8 @@ export function mountSubmitView(
         pendingProceed = null;
         if (!keepEditing && !disposed) {
           flushDraft();
+          flushAssetDraft();
+          cancelAssetDraftTimer();
           run?.();
         }
       })
@@ -2821,6 +3972,9 @@ export function mountSubmitView(
     dispose(): void {
       flushDraft();
       cancelDraftTimer();
+      flushAssetDraft();
+      cancelAssetDraftTimer();
+      revokeAssetPreview();
       disposed = true;
       pendingProceed = null;
       unsubscribe();
@@ -2838,11 +3992,12 @@ export function mountSubmitView(
       host.replaceChildren();
     },
     requestClose(proceed: () => void): boolean {
-      if (sending) {
+      if (sending || assetSending) {
         return false;
       }
-      if (sent || !isDirty()) {
+      if (sent || assetSuccess !== null || !isDirty()) {
         flushDraft();
+        flushAssetDraft();
         return true;
       }
       pendingProceed = proceed;

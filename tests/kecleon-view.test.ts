@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mountKecleonView } from "../src/kecleon-view.js";
 import type { KecleonView } from "../src/kecleon-view.js";
+import { SESSION_KEY } from "../src/account.js";
+import type { Session } from "../src/account.js";
 import { createModProjectFs } from "../src/project-fs.js";
 import {
   ASSETS_URL,
@@ -201,8 +203,10 @@ function createFakeContext(): {
   ctx: ModContext;
   fakeFs: FakeFs;
   openUrl: ReturnType<typeof vi.fn>;
+  storage: Map<string, unknown>;
 } {
   const openUrl = vi.fn(async () => {});
+  const storage = new Map<string, unknown>();
   const fakeFs = createFakeFs({
     "Game.ini": "[Game]\n",
     "Data/Scripts.rxdata": new Uint8Array([0]),
@@ -221,11 +225,25 @@ function createFakeContext(): {
       projectName: () => "Proyecto",
       isLbdsProject: async () => true,
     },
+    storage: {
+      async get<T>(key: string, fallback?: T): Promise<T | undefined> {
+        return (storage.get(key) as T | undefined) ?? fallback;
+      },
+      async set<T>(key: string, value: T): Promise<void> {
+        storage.set(key, value);
+      },
+      async delete(key: string): Promise<void> {
+        storage.delete(key);
+      },
+      async keys(): Promise<string[]> {
+        return [...storage.keys()];
+      },
+    },
     log: { warn(): void {} },
     fs: fakeFs,
   } as unknown as ModContext;
   activeI18n = installI18n(ctx);
-  return { ctx, fakeFs, openUrl };
+  return { ctx, fakeFs, openUrl, storage };
 }
 
 async function createProjectStore(
@@ -384,6 +402,8 @@ async function mountView(options: {
   files?: Map<string, Uint8Array>;
   beforeMount?: (fakeFs: FakeFs) => Promise<void>;
   overrides?: Partial<StoreSnapshot>;
+  session?: Session;
+  onEditAsset?: (assetId: string) => void;
 } = {}): Promise<Mounted> {
   const fixture = fixtureAssets();
   const indexRef = options.indexRef ?? { current: fixture.index };
@@ -395,7 +415,10 @@ async function mountView(options: {
       [MUSICA_URL, OGG],
     ]);
   const fetchMock = stubFetch(indexRef, files);
-  const { ctx, fakeFs, openUrl } = createFakeContext();
+  const { ctx, fakeFs, openUrl, storage } = createFakeContext();
+  if (options.session !== undefined) {
+    storage.set(SESSION_KEY, options.session);
+  }
   if (options.beforeMount !== undefined) {
     await options.beforeMount(fakeFs);
   }
@@ -403,7 +426,11 @@ async function mountView(options: {
   const assets = createAssetStore();
   const panel = document.createElement("div");
   document.body.append(panel);
-  const view = mountKecleonView(ctx, project.store, assets, panel);
+  const view = mountKecleonView(ctx, project.store, assets, panel, {
+    ...(options.onEditAsset !== undefined
+      ? { onEditAsset: options.onEditAsset }
+      : {}),
+  });
   activeViews.push(view);
   await settle();
   return {
@@ -751,6 +778,62 @@ describe("mountKecleonView", () => {
     expect(
       fakeFs.hasFile(
         `Plugins/.instalados/${assetRecordId("flor-azul-c3d4")}.json`,
+      ),
+    ).toBe(false);
+  });
+
+  it("offers an Edit shortcut in the detail only to the author", async () => {
+    const edit = vi.fn();
+    const session: Session = {
+      token: "token-123",
+      account: {
+        user: { username: "DPERTIERRA", name: "Diego", avatar_url: "" },
+        discord: null,
+      },
+    };
+    const fixture = fixtureAssets();
+    const authorAsset: Asset = {
+      ...(fixture.assets[0] as Asset),
+      gitlab_user: "dpertierra",
+    };
+    const mounted = await mountView({
+      onEditAsset: edit,
+      session,
+      indexRef: {
+        current: {
+          ...fixture.index,
+          assets: [authorAsset, ...fixture.assets.slice(1)],
+        },
+      },
+    });
+    const { panel } = mounted;
+    await settle();
+    openCard(panel, "Flor azul");
+    const authorButton = detailButton(panel, "Editar");
+    authorButton.click();
+    expect(edit).toHaveBeenCalledWith("flor-azul-c3d4");
+  });
+
+  it("hides the Edit shortcut when the session is not the author", async () => {
+    const fixture = fixtureAssets();
+    const otherAsset: Asset = {
+      ...(fixture.assets[0] as Asset),
+      gitlab_user: "otra-persona",
+    };
+    const mounted = await mountView({
+      indexRef: {
+        current: {
+          ...fixture.index,
+          assets: [otherAsset, ...fixture.assets.slice(1)],
+        },
+      },
+    });
+    const { panel } = mounted;
+    openCard(panel, "Flor azul");
+    const detail = detailRoot(panel);
+    expect(
+      Array.from(detail.querySelectorAll("button")).some(
+        (button) => button.textContent === "Editar",
       ),
     ).toBe(false);
   });

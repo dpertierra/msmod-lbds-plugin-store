@@ -21,6 +21,7 @@ export interface AssetDetailOptions {
   onInstall(): void;
   onUninstall(): void;
   onBack(): void;
+  onEdit?: () => void;
   openUrl(url: string): void;
   actionBusy: boolean;
 }
@@ -243,7 +244,15 @@ export function createAssetDetail(
     event.preventDefault();
     options.openUrl(url);
   });
-  header.append(back, web);
+  header.append(back);
+  if (options.onEdit !== undefined) {
+    const edit = createButton(doc, tr("Edit"), "ms-btn");
+    edit.addEventListener("click", () => {
+      options.onEdit?.();
+    });
+    header.append(edit);
+  }
+  header.append(web);
   container.append(header);
 
   const title = doc.createElement("h2");

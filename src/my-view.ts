@@ -1,6 +1,12 @@
 import type { FichaType } from "@la-base-de-sky/catalog-core";
 
 import { apiRequest } from "./api.js";
+import {
+  mountAssetManage,
+  type AssetManageAction,
+  type AssetManageHandle,
+} from "./asset-manage.js";
+import type { AssetStore } from "./asset-store.js";
 import { withPreservedScroll } from "./dialog.js";
 import { mountEditFicha } from "./edit-ficha.js";
 import type { EditFichaHandle } from "./edit-ficha.js";
@@ -56,16 +62,28 @@ export interface MySubmission {
   reason: string | null;
 }
 
+export interface MyAsset {
+  id: string;
+  kind: "image" | "audio";
+  name: string;
+  rev: number;
+  thumb_url: string | null;
+  can_manage: boolean;
+}
+
 export interface MyResponse {
   user: unknown;
   discord: unknown;
   resources: MyResource[];
+  assets?: MyAsset[];
   submissions: MySubmission[];
 }
 
 export interface MyViewOptions {
   onUploadVersion(resourceId: string): void;
   managementCodes?: ManagementCodeStore;
+  assets?: AssetStore;
+  openAssetEditId?: string;
 }
 
 export interface MyView {
@@ -171,6 +189,10 @@ export function mountMyView(
   let editing: MyResource | null = null;
   let editHandle: EditFichaHandle | null = null;
   let editHostEl: HTMLElement | null = null;
+  let assetAction: { action: AssetManageAction; asset: MyAsset } | null = null;
+  let assetHandle: AssetManageHandle | null = null;
+  let assetHostEl: HTMLElement | null = null;
+  let pendingAssetEditId = options.openAssetEditId ?? null;
 
   function openUrl(url: string): void {
     if (url === "") {
@@ -340,6 +362,104 @@ export function mountMyView(
     editHandle = null;
     editHostEl = null;
     render();
+  }
+
+  function exitAssetAction(): void {
+    assetAction = null;
+    assetHandle?.dispose();
+    assetHandle = null;
+    assetHostEl = null;
+    render();
+  }
+
+  function openAssetAction(
+    action: AssetManageAction,
+    asset: MyAsset,
+  ): void {
+    editing = null;
+    editHandle?.dispose();
+    editHandle = null;
+    editHostEl = null;
+    assetAction = { action, asset };
+    render();
+  }
+
+  function assetKindLabel(kind: MyAsset["kind"]): string {
+    return kind === "image" ? tr("Image") : tr("Audio");
+  }
+
+  function createAssetCard(asset: MyAsset): HTMLElement {
+    const card = doc.createElement("article");
+    card.className = "ms-my-card ms-my-asset-card";
+
+    if (asset.thumb_url !== null && asset.thumb_url !== "") {
+      const image = doc.createElement("img");
+      image.className = "ms-my-asset-thumb";
+      image.src = asset.thumb_url;
+      image.alt = asset.name;
+      image.loading = "lazy";
+      card.append(image);
+    }
+
+    const title = doc.createElement("h3");
+    title.className = "lbds-card-title";
+    title.textContent = asset.name;
+    card.append(title);
+
+    const meta = paragraph(
+      doc,
+      `${assetKindLabel(asset.kind)} · r${asset.rev}`,
+      "lbds-card-meta",
+    );
+    card.append(meta);
+
+    const actions = doc.createElement("div");
+    actions.className = "lbds-card-actions lbds-my-actions";
+    const edit = button(doc, tr("Edit entry"));
+    edit.addEventListener("click", () => {
+      openAssetAction("edit", asset);
+    });
+    const replace = button(doc, tr("Replace file"));
+    replace.addEventListener("click", () => {
+      openAssetAction("file", asset);
+    });
+    const retire = button(doc, tr("Request removal"));
+    retire.addEventListener("click", () => {
+      openAssetAction("retire", asset);
+    });
+    actions.append(edit, replace, retire);
+    card.append(actions);
+    return card;
+  }
+
+  function createAssetsSection(assets: MyAsset[]): HTMLElement {
+    const section = doc.createElement("section");
+    section.className = "ms-my-section ms-my-assets";
+
+    const heading = doc.createElement("h3");
+    heading.textContent = tr("My images and audio");
+    section.append(heading);
+
+    if (assets.length === 0) {
+      section.append(
+        paragraph(
+          doc,
+          tr(
+            "You have not sent images or audio to El Rincón de Kecleon yet.",
+          ),
+          "ms-empty",
+        ),
+      );
+      return section;
+    }
+
+    const list = doc.createElement("div");
+    list.className = "lbds-list ms-my-assets-list";
+    for (const asset of assets) {
+      list.append(createAssetCard(asset));
+    }
+    section.append(list);
+    return section;
   }
 
   function createCodeSection(): HTMLElement {
@@ -586,6 +706,30 @@ export function mountMyView(
       }
       return;
     }
+    if (assetAction !== null) {
+      assetHostEl ??= doc.createElement("div");
+      root.append(assetHostEl);
+      if (assetHandle === null) {
+        const target = assetAction;
+        assetHandle = mountAssetManage(ctx, assetHostEl, {
+          action: target.action,
+          asset: target.asset,
+          auth: {
+            token: sessions.current()?.token ?? null,
+            managementCode: options.managementCodes?.current() ?? null,
+          },
+          assets: options.assets,
+          onCancel: () => {
+            exitAssetAction();
+          },
+          onSaved: () => {
+            exitAssetAction();
+            void load();
+          },
+        });
+      }
+      return;
+    }
     root.append(createCodeSection());
 
     if (state === "loading") {
@@ -613,6 +757,7 @@ export function mountMyView(
       root.append(linkNotice);
     }
     root.append(createResourcesSection(data.resources));
+    root.append(createAssetsSection(data.assets ?? []));
     root.append(createSubmissionsSection(data.submissions));
   }
 
@@ -665,6 +810,20 @@ export function mountMyView(
     }
 
     data = result.data;
+    if (pendingAssetEditId !== null) {
+      const targetId = pendingAssetEditId;
+      pendingAssetEditId = null;
+      const target = (data.assets ?? []).find(
+        (asset) => asset.id === targetId,
+      );
+      if (target !== undefined) {
+        editing = null;
+        editHandle?.dispose();
+        editHandle = null;
+        editHostEl = null;
+        assetAction = { action: "edit", asset: target };
+      }
+    }
     state = "ready";
     render();
   }
@@ -679,10 +838,15 @@ export function mountMyView(
       disposed = true;
       editHandle?.dispose();
       editHandle = null;
+      assetHandle?.dispose();
+      assetHandle = null;
       host.classList.remove("lbds-store");
       host.replaceChildren();
     },
     requestClose(proceed: () => void): boolean {
+      if (assetAction !== null && assetHandle !== null) {
+        return assetHandle.requestClose(proceed);
+      }
       if (editing !== null && editHandle !== null) {
         return editHandle.requestClose(proceed);
       }
