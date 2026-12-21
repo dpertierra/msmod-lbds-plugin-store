@@ -525,6 +525,56 @@ export const CSS = `
   color: var(--bg-primary);
 }
 
+.lbds-file-diff-viewer {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 56px 24px 24px;
+  box-sizing: border-box;
+}
+
+.lbds-file-diff-viewer-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-right: 48px;
+}
+
+.lbds-file-diff-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #fff;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lbds-file-diff-viewer-toolbar .ms-btn {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+.lbds-file-diff-viewer-toolbar .ms-btn:hover,
+.lbds-file-diff-viewer-toolbar .ms-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.lbds-file-diff-viewer-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
 .lbds-detail-tags {
   display: flex;
   flex-wrap: wrap;
@@ -734,15 +784,22 @@ export const CSS = `
   margin-bottom: 8px;
 }
 
-.lbds-dialog ul.lbds-file-choice-list {
+.lbds-file-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
   min-height: 0;
+  overflow: auto;
+}
+
+.lbds-dialog ul.lbds-file-choice-list {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
   margin: 0 0 12px;
   padding: 0;
-  overflow: auto;
+  overflow: visible;
   list-style: none;
 }
 
@@ -765,7 +822,7 @@ export const CSS = `
   margin: 0 auto;
 }
 
-.lbds-sheet.lbds-sheet-files .lbds-dialog > :not(.lbds-file-choice-list) {
+.lbds-sheet.lbds-sheet-files .lbds-dialog > :not(.lbds-file-body) {
   flex-shrink: 0;
 }
 
@@ -826,38 +883,101 @@ export const CSS = `
 }
 
 .lbds-dialog .lbds-file-diff {
-  max-height: 220px;
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
   margin-top: 8px;
   padding-top: 6px;
-  overflow: auto;
+  overflow: hidden;
   border-top: 1px solid var(--border);
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
-.lbds-dialog p.lbds-file-diff-line {
+.lbds-dialog .lbds-file-diff[hidden] {
+  display: none;
+}
+
+.lbds-file-diff-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.lbds-file-diff-fullscreen {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-diff-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.lbds-file-diff-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lbds-file-diff-line {
+  display: flex;
+  min-width: 100%;
   margin: 0;
-  padding: 0 4px;
+  padding: 0;
+  white-space: pre;
   color: inherit;
 }
 
-.lbds-dialog p.lbds-file-diff-add {
+.lbds-file-diff-num {
+  flex: 0 0 3.5em;
+  padding: 0 6px;
+  border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+}
+
+.lbds-file-diff-text {
+  flex: 0 0 auto;
+  padding: 0 10px 0 8px;
+  white-space: pre;
+}
+
+.lbds-file-diff-add {
   background: color-mix(in srgb, var(--success, #3fa45b) 16%, transparent);
   color: var(--success, #3fa45b);
 }
 
-.lbds-dialog p.lbds-file-diff-del {
+.lbds-file-diff-del {
   background: color-mix(in srgb, var(--danger, #d9534f) 16%, transparent);
   color: var(--danger, #d9534f);
 }
 
-.lbds-dialog p.lbds-file-diff-same {
+.lbds-file-diff-same {
   color: var(--text-secondary);
 }
 
-.lbds-dialog p.lbds-file-diff-note {
+.lbds-file-diff-change-active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lbds-file-diff-fold-toggle {
+  align-self: flex-start;
+  margin: 2px 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-diff-note {
   margin: 0;
   color: var(--text-secondary);
 }

@@ -2,6 +2,7 @@ import type {
   ActionUi,
   DialogBlock,
   DialogButton,
+  DiffLine,
   FileChoice,
 } from "@la-base-de-sky/catalog-core";
 
@@ -134,30 +135,166 @@ function blockElement(doc: Document, block: DialogBlock): HTMLElement {
   return list;
 }
 
-function visibleDiffLines(
-  diff: NonNullable<FileChoice["diff"]>,
-  context = 3,
-): NonNullable<FileChoice["diff"]> {
+interface DiffEntry {
+  op: DiffLine["op"];
+  text: string;
+  before: number | null;
+  after: number | null;
+}
+
+type DiffBlock =
+  | { kind: "line"; line: DiffEntry }
+  | { kind: "fold"; count: number; lines: DiffEntry[] };
+
+interface RenderedDiff {
+  element: HTMLElement;
+  changedBlocks: HTMLElement[][];
+}
+
+function numberDiffLines(diff: DiffLine[]): DiffEntry[] {
+  const numbered: DiffEntry[] = [];
+  let before = 1;
+  let after = 1;
+  for (const line of diff) {
+    if (line.op === "same") {
+      numbered.push({
+        op: "same",
+        text: line.text,
+        before: before++,
+        after: after++,
+      });
+    } else if (line.op === "del") {
+      numbered.push({
+        op: "del",
+        text: line.text,
+        before: before++,
+        after: null,
+      });
+    } else {
+      numbered.push({
+        op: "add",
+        text: line.text,
+        before: null,
+        after: after++,
+      });
+    }
+  }
+  return numbered;
+}
+
+function foldDiffLines(lines: DiffEntry[], context = 3): DiffBlock[] {
   const keep = new Set<number>();
-  for (let index = 0; index < diff.length; index++) {
-    const line = diff[index];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (line === undefined || line.op === "same") {
       continue;
     }
     const from = Math.max(0, index - context);
-    const to = Math.min(diff.length - 1, index + context);
+    const to = Math.min(lines.length - 1, index + context);
     for (let inner = from; inner <= to; inner++) {
       keep.add(inner);
     }
   }
-  const visible: NonNullable<FileChoice["diff"]> = [];
-  for (const index of [...keep].sort((a, b) => a - b)) {
-    const line = diff[index];
-    if (line !== undefined) {
-      visible.push(line);
+  const blocks: DiffBlock[] = [];
+  let hidden: DiffEntry[] = [];
+  const flush = (): void => {
+    if (hidden.length > 0) {
+      blocks.push({ kind: "fold", count: hidden.length, lines: hidden });
+      hidden = [];
+    }
+  };
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (line === undefined) {
+      continue;
+    }
+    if (keep.has(index)) {
+      flush();
+      blocks.push({ kind: "line", line });
+    } else {
+      hidden.push(line);
     }
   }
-  return visible;
+  flush();
+  return blocks;
+}
+
+function foldLabel(count: number): string {
+  return count === 1
+    ? tr("⋯ 1 unchanged line ⋯")
+    : tr("⋯ {count} unchanged lines ⋯", { count });
+}
+
+function diffLineElement(doc: Document, line: DiffEntry): HTMLElement {
+  const row = doc.createElement("div");
+  const kind = line.op === "add" ? "add" : line.op === "del" ? "del" : "same";
+  row.className = `lbds-file-diff-line lbds-file-diff-${kind}`;
+  const before = doc.createElement("span");
+  before.className = "lbds-file-diff-num lbds-file-diff-num-before";
+  before.textContent = line.before === null ? "" : String(line.before);
+  const after = doc.createElement("span");
+  after.className = "lbds-file-diff-num lbds-file-diff-num-after";
+  after.textContent = line.after === null ? "" : String(line.after);
+  const text = doc.createElement("span");
+  text.className = "lbds-file-diff-text";
+  text.textContent = line.text;
+  row.append(before, after, text);
+  return row;
+}
+
+function renderDiffLines(doc: Document, diff: DiffLine[]): RenderedDiff {
+  const blocks = foldDiffLines(numberDiffLines(diff));
+  const element = doc.createElement("div");
+  element.className = "lbds-file-diff-lines";
+  const changedBlocks: HTMLElement[][] = [];
+  let currentBlock: HTMLElement[] | null = null;
+
+  for (const block of blocks) {
+    if (block.kind === "line") {
+      const row = diffLineElement(doc, block.line);
+      element.append(row);
+      if (block.line.op === "same") {
+        currentBlock = null;
+      } else {
+        if (currentBlock === null) {
+          currentBlock = [];
+          changedBlocks.push(currentBlock);
+        }
+        currentBlock.push(row);
+      }
+      continue;
+    }
+    currentBlock = null;
+    const toggle = doc.createElement("button");
+    toggle.type = "button";
+    toggle.className = "ms-btn lbds-file-diff-fold-toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.textContent = foldLabel(block.count);
+    const hidden = doc.createElement("div");
+    hidden.className = "lbds-file-diff-fold-lines";
+    hidden.hidden = true;
+    let filled = false;
+    toggle.addEventListener("click", () => {
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      const next = !expanded;
+      if (next) {
+        if (!filled) {
+          for (const line of block.lines) {
+            hidden.append(diffLineElement(doc, line));
+          }
+          filled = true;
+        }
+      } else {
+        hidden.replaceChildren();
+        filled = false;
+      }
+      toggle.setAttribute("aria-expanded", String(next));
+      hidden.hidden = !next;
+    });
+    element.append(toggle, hidden);
+  }
+
+  return { element, changedBlocks };
 }
 
 /** Bytes the UI may attach to a FileChoice to preview PNG conflicts. */
@@ -474,6 +611,119 @@ export function createSheetUi(
     closeButton.focus();
   }
 
+  function openDiffViewer(
+    file: FileChoice,
+    diff: DiffLine[],
+    returnFocus: HTMLElement | null,
+  ): void {
+    if (sheet === null) {
+      return;
+    }
+    const doc = sheet.ownerDocument;
+    closeViewer(false);
+
+    const layer = doc.createElement("div");
+    layer.className = "lbds-image-viewer lbds-file-diff-viewer";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute(
+      "aria-label",
+      tr("Full screen diff: {path}", { path: file.path }),
+    );
+
+    const closeButton = doc.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "lbds-image-viewer-close";
+    closeButton.setAttribute("aria-label", tr("Close"));
+    closeButton.textContent = "×";
+    closeButton.addEventListener("click", () => {
+      closeViewer(true);
+    });
+
+    const toolbar = doc.createElement("div");
+    toolbar.className = "lbds-file-diff-viewer-toolbar";
+    const title = doc.createElement("span");
+    title.className = "lbds-file-diff-viewer-title";
+    title.textContent = file.path;
+    toolbar.append(title);
+
+    const rendered = renderDiffLines(doc, diff);
+    const blocks = rendered.changedBlocks;
+    let currentChange = -1;
+    const selectChange = (index: number): void => {
+      currentChange = index;
+      for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+        for (const line of blocks[blockIndex] ?? []) {
+          line.classList.toggle(
+            "lbds-file-diff-change-active",
+            blockIndex === index,
+          );
+        }
+      }
+      blocks[index]?.[0]?.scrollIntoView?.({
+        block: "center",
+        inline: "nearest",
+      });
+    };
+    const step = (delta: number): void => {
+      if (blocks.length === 0) {
+        return;
+      }
+      const next =
+        currentChange === -1
+          ? delta > 0
+            ? 0
+            : blocks.length - 1
+          : (currentChange + delta + blocks.length) % blocks.length;
+      selectChange(next);
+    };
+    if (blocks.length > 0) {
+      const previous = doc.createElement("button");
+      previous.type = "button";
+      previous.className = "ms-btn lbds-file-diff-prev-change";
+      previous.textContent = tr("Previous change");
+      previous.addEventListener("click", () => {
+        step(-1);
+      });
+      const next = doc.createElement("button");
+      next.type = "button";
+      next.className = "ms-btn lbds-file-diff-next-change";
+      next.textContent = tr("Next change");
+      next.addEventListener("click", () => {
+        step(1);
+      });
+      toolbar.append(previous, next);
+    }
+
+    const content = doc.createElement("div");
+    content.className = "lbds-file-diff-viewer-content";
+    content.append(rendered.element);
+    layer.append(closeButton, toolbar, content);
+
+    layer.addEventListener("click", (event) => {
+      if (event.target === layer) {
+        closeViewer(true);
+      }
+    });
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (viewer === null || !viewer.isConnected) {
+        removeViewerKeyHandler();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeViewer(true);
+      }
+    };
+    doc.addEventListener("keydown", onKeyDown, true);
+    viewerKeyHandler = onKeyDown;
+    viewer = layer;
+    viewerReturnFocus = returnFocus;
+    sheet.append(layer);
+    closeButton.focus();
+  }
+
   function appendPngPreview(
     doc: Document,
     container: HTMLElement,
@@ -685,7 +935,8 @@ export function createSheetUi(
       container.append(note);
       return;
     }
-    if (file.diff === null) {
+    const diff = file.diff;
+    if (diff === null) {
       const note = doc.createElement("p");
       note.className = "lbds-file-diff-note";
       note.textContent = tr(
@@ -694,13 +945,21 @@ export function createSheetUi(
       container.append(note);
       return;
     }
-    for (const line of visibleDiffLines(file.diff)) {
-      const row = doc.createElement("p");
-      const kind = line.op === "add" ? "add" : line.op === "del" ? "del" : "same";
-      row.className = `lbds-file-diff-line lbds-file-diff-${kind}`;
-      row.textContent = line.text;
-      container.append(row);
-    }
+    const rendered = renderDiffLines(doc, diff);
+    const toolbar = doc.createElement("div");
+    toolbar.className = "lbds-file-diff-toolbar";
+    const fullscreen = doc.createElement("button");
+    fullscreen.type = "button";
+    fullscreen.className = "ms-btn lbds-file-diff-fullscreen";
+    fullscreen.textContent = tr("Full screen");
+    fullscreen.addEventListener("click", () => {
+      openDiffViewer(file, diff, fullscreen);
+    });
+    toolbar.append(fullscreen);
+    const scroll = doc.createElement("div");
+    scroll.className = "lbds-file-diff-scroll";
+    scroll.append(rendered.element);
+    container.append(toolbar, scroll);
   }
 
   function drawFiles(): void {
@@ -722,8 +981,10 @@ export function createSheetUi(
     titleElement = title;
     wrapper.append(title);
 
+    const body = doc.createElement("div");
+    body.className = "lbds-file-body";
     for (const block of filesView.blocks) {
-      wrapper.append(blockElement(doc, block));
+      body.append(blockElement(doc, block));
     }
 
     const toolbar = doc.createElement("div");
@@ -732,7 +993,7 @@ export function createSheetUi(
     toggleAll.type = "button";
     toggleAll.className = "ms-btn lbds-file-toggle-all";
     toolbar.append(toggleAll);
-    wrapper.append(toolbar);
+    body.append(toolbar);
 
     const fileList = doc.createElement("ul");
     fileList.className = "lbds-file-choice-list";
@@ -795,7 +1056,8 @@ export function createSheetUi(
       fileList.append(item);
       entries.push({ file, input });
     }
-    wrapper.append(fileList);
+    body.append(fileList);
+    wrapper.append(body);
 
     progressLine = null;
 
