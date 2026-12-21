@@ -53,6 +53,30 @@ describe("dropdown affordances", () => {
   });
 });
 
+describe("file conflict layout and PNG preview", () => {
+  it("lets the conflict sheet fill the available width and height", () => {
+    expect(CSS).toContain(".lbds-sheet.lbds-sheet-files");
+    expect(CSS).toContain("max-width: min(1200px, 100%)");
+    expect(CSS).toContain("flex: 1 1 auto");
+    expect(CSS).toContain(".lbds-sheet.lbds-sheet-files .lbds-dialog-actions");
+  });
+
+  it("lays out the side-by-side diff in two columns with horizontal scroll", () => {
+    expect(CSS).toContain(".lbds-file-diff-layout");
+    expect(CSS).toContain(".lbds-file-diff-layout .ms-btn[aria-pressed=\"true\"]");
+    expect(CSS).toContain(".lbds-file-diff-side-table");
+    expect(CSS).toContain("min-width: 340px");
+    expect(CSS).toContain(".lbds-file-diff-scroll");
+  });
+
+  it("renders PNG previews with a checkerboard, pixelated zoom and viewer", () => {
+    expect(CSS).toContain("image-rendering: pixelated");
+    expect(CSS).toContain("repeating-conic-gradient");
+    expect(CSS).toContain(".lbds-file-zoom");
+    expect(CSS).toContain(".lbds-file-image-viewer");
+  });
+});
+
 describe("removeStyles", () => {
   it("removes the stylesheet", () => {
     ensureStyles(document);

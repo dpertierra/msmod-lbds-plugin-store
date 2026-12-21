@@ -263,6 +263,11 @@ export const CSS = `
   margin-top: auto;
 }
 
+.lbds-card-actions > .lbds-card-web {
+  flex: 0 0 100%;
+  justify-content: flex-start;
+}
+
 .lbds-my-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -453,6 +458,132 @@ export const CSS = `
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
   font-size: 12px;
+}
+
+.lbds-file-image-viewer {
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  padding: 56px 24px;
+}
+
+.lbds-file-image-viewer figure {
+  max-width: 100%;
+}
+
+.lbds-file-viewer-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 96px);
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.lbds-file-image-viewer .lbds-file-viewer-stage img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 128px);
+  max-height: calc(100vh - 160px);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: #f2f2f2;
+  background-image: repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%);
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  cursor: default;
+}
+
+.lbds-file-image-viewer:not([data-zoom="fit"]) .lbds-file-viewer-stage img {
+  max-width: none;
+  max-height: none;
+}
+
+.lbds-image-viewer-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.lbds-image-viewer-controls .lbds-image-viewer-count {
+  position: static;
+  padding: 0;
+  background: transparent;
+  transform: none;
+}
+
+.lbds-image-viewer-controls .lbds-file-zoom .ms-btn {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+.lbds-image-viewer-controls .lbds-file-zoom .ms-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
+.lbds-file-diff-viewer {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 56px 24px 24px;
+  box-sizing: border-box;
+}
+
+.lbds-file-diff-viewer-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-right: 48px;
+}
+
+.lbds-file-diff-viewer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #fff;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lbds-file-diff-viewer-toolbar .ms-btn {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+.lbds-file-diff-viewer-toolbar .ms-btn:hover,
+.lbds-file-diff-viewer-toolbar .ms-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.lbds-file-diff-viewer-toolbar .lbds-file-diff-layout .ms-btn[aria-pressed="true"] {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.lbds-file-diff-viewer-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }
 
 .lbds-detail-tags {
@@ -655,6 +786,383 @@ export const CSS = `
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+.lbds-file-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lbds-file-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.lbds-dialog ul.lbds-file-choice-list {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: visible;
+  list-style: none;
+}
+
+.lbds-sheet.lbds-sheet-files {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(1200px, 100%);
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog > :not(.lbds-file-body) {
+  flex-shrink: 0;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog-actions {
+  margin-top: 0;
+}
+
+.lbds-dialog li.lbds-file-choice {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.lbds-file-choice-label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.lbds-file-check {
+  margin-top: 2px;
+}
+
+.lbds-file-choice-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lbds-file-choice-reason {
+  grid-column: 2;
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.lbds-file-choice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.lbds-file-diff-summary {
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+.lbds-file-diff-toggle {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-dialog .lbds-file-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 60vh;
+  margin-top: 8px;
+  padding-top: 6px;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+.lbds-dialog .lbds-file-diff[hidden] {
+  display: none;
+}
+
+.lbds-file-diff-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.lbds-file-diff-layout {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.lbds-file-diff-layout .ms-btn {
+  position: relative;
+  margin-left: -1px;
+  padding: 2px 8px;
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.lbds-file-diff-layout .ms-btn:first-child {
+  margin-left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.lbds-file-diff-layout .ms-btn:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.lbds-file-diff-layout .ms-btn[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text-primary);
+}
+
+.lbds-file-diff-fullscreen {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-diff-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.lbds-file-diff-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lbds-file-diff-lines.lbds-file-diff-side {
+  display: block;
+}
+
+.lbds-file-diff-side-table {
+  width: 100%;
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lbds-file-diff-side-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.lbds-file-diff-side-cell {
+  width: 50%;
+  min-width: 340px;
+  padding: 0;
+  vertical-align: top;
+  white-space: pre;
+  color: inherit;
+}
+
+.lbds-file-diff-side-cell + .lbds-file-diff-side-cell {
+  border-left: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.lbds-file-diff-side-content {
+  display: flex;
+  min-width: 100%;
+}
+
+.lbds-file-diff-side-cell.lbds-file-diff-empty {
+  background: color-mix(in srgb, var(--border) 16%, transparent);
+}
+
+.lbds-file-diff-fold-row .lbds-file-diff-fold-cell {
+  padding: 2px 0;
+}
+
+.lbds-file-diff-fold-row .lbds-file-diff-fold-toggle {
+  margin: 0;
+}
+
+.lbds-file-diff-line {
+  display: flex;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  white-space: pre;
+  color: inherit;
+}
+
+.lbds-file-diff-num {
+  flex: 0 0 3.5em;
+  padding: 0 6px;
+  border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+}
+
+.lbds-file-diff-text {
+  flex: 0 0 auto;
+  padding: 0 10px 0 8px;
+  white-space: pre;
+}
+
+.lbds-file-diff-add {
+  background: color-mix(in srgb, var(--success, #3fa45b) 16%, transparent);
+  color: var(--success, #3fa45b);
+}
+
+.lbds-file-diff-del {
+  background: color-mix(in srgb, var(--danger, #d9534f) 16%, transparent);
+  color: var(--danger, #d9534f);
+}
+
+.lbds-file-diff-same {
+  color: var(--text-secondary);
+}
+
+.lbds-file-diff-change-active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lbds-file-diff-fold-toggle {
+  align-self: flex-start;
+  margin: 2px 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-diff-note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.lbds-file-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lbds-file-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.lbds-file-zoom .ms-btn {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-zoom .ms-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
+.lbds-file-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lbds-file-preview-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+}
+
+.lbds-file-preview-frame {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.lbds-file-preview-image {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  image-rendering: pixelated;
+  cursor: zoom-in;
+  background-color: #f2f2f2;
+  background-image: repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%);
+  background-size: 16px 16px;
+}
+
+.lbds-file-preview:not([data-zoom="fit"]) .lbds-file-preview-image {
+  width: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+}
+
+.lbds-file-preview-item figcaption {
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .lbds-file-preview-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ms-submit {

@@ -1,4 +1,10 @@
-import { resourceStatus, runResourceAction, statusView } from "@la-base-de-sky/catalog-core";
+import {
+  extractInstallFiles,
+  inspectZip,
+  resourceStatus,
+  runResourceAction,
+  statusView,
+} from "@la-base-de-sky/catalog-core";
 import type { ActionKind, ProjectState } from "@la-base-de-sky/catalog-core";
 import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
@@ -123,7 +129,38 @@ export function mountStoreView(
   const doc = host.ownerDocument;
   ensureStyles(doc);
   host.classList.add("lbds-store");
-  const sheet = createSheetUi(host);
+
+  let downloadedZip: Uint8Array | null = null;
+  let extractedZip: Uint8Array | null = null;
+  let extractedFiles: Map<string, Uint8Array> | null = null;
+
+  async function loadPreview(
+    path: string,
+  ): Promise<{ current: Uint8Array; incoming: Uint8Array } | null> {
+    const zip = downloadedZip;
+    if (zip === null) {
+      return null;
+    }
+    if (extractedZip !== zip) {
+      extractedZip = zip;
+      extractedFiles = null;
+      const inspection = inspectZip(zip);
+      if (inspection.ok) {
+        extractedFiles = extractInstallFiles(zip, inspection);
+      }
+    }
+    const incoming = extractedFiles?.get(path);
+    if (incoming === undefined) {
+      return null;
+    }
+    const current = await store.fs.readFile(path);
+    if (current === null) {
+      return null;
+    }
+    return { current, incoming };
+  }
+
+  const sheet = createSheetUi(host, { loadPreview });
 
   const filters = {
     query: "",
@@ -296,7 +333,11 @@ export function mountStoreView(
       });
       actions.append(button);
     });
-    const web = createButton(doc, tr("View on the web"), "ms-btn ghost");
+    const web = createButton(
+      doc,
+      tr("View on the web"),
+      "ms-btn ghost lbds-card-web",
+    );
     web.addEventListener("click", () => {
       void ctx.ui.openUrl(resourceUrl(resource));
     });
@@ -390,6 +431,9 @@ export function mountStoreView(
     }
 
     actionBusy = true;
+    downloadedZip = null;
+    extractedZip = null;
+    extractedFiles = null;
     render();
     const ui = sheet;
     try {
@@ -411,7 +455,9 @@ export function mountStoreView(
                 }),
               );
             }
-            return new Uint8Array(await response.arrayBuffer());
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            downloadedZip = bytes;
+            return bytes;
           },
           refresh: async (): Promise<void> => {
             await store.reloadProjectState();
@@ -447,6 +493,9 @@ export function mountStoreView(
       });
     } finally {
       ui.close();
+      downloadedZip = null;
+      extractedZip = null;
+      extractedFiles = null;
       actionBusy = false;
       render();
     }
