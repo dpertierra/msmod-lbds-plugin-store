@@ -570,6 +570,12 @@ export const CSS = `
   background: rgba(255, 255, 255, 0.15);
 }
 
+.lbds-file-diff-viewer-toolbar .lbds-file-diff-layout .ms-btn[aria-pressed="true"] {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
 .lbds-file-diff-viewer-content {
   flex: 1 1 auto;
   min-height: 0;
@@ -793,6 +799,7 @@ export const CSS = `
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
@@ -836,6 +843,7 @@ export const CSS = `
 }
 
 .lbds-dialog li.lbds-file-choice {
+  min-width: 0;
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -890,6 +898,7 @@ export const CSS = `
 .lbds-dialog .lbds-file-diff {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-height: 60vh;
   margin-top: 8px;
   padding-top: 6px;
@@ -906,8 +915,40 @@ export const CSS = `
 .lbds-file-diff-toolbar {
   display: flex;
   flex-shrink: 0;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 4px;
+}
+
+.lbds-file-diff-layout {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.lbds-file-diff-layout .ms-btn {
+  position: relative;
+  margin-left: -1px;
+  padding: 2px 8px;
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.lbds-file-diff-layout .ms-btn:first-child {
+  margin-left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.lbds-file-diff-layout .ms-btn:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.lbds-file-diff-layout .ms-btn[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text-primary);
 }
 
 .lbds-file-diff-fullscreen {
@@ -917,6 +958,7 @@ export const CSS = `
 
 .lbds-file-diff-scroll {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
@@ -930,6 +972,63 @@ export const CSS = `
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.lbds-file-diff-lines.lbds-file-diff-side {
+  display: block;
+}
+
+.lbds-file-diff-side-table {
+  width: 100%;
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lbds-file-diff-side-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.lbds-file-diff-side-cell {
+  width: 50%;
+  min-width: 340px;
+  padding: 0;
+  vertical-align: top;
+  white-space: pre;
+  color: inherit;
+}
+
+.lbds-file-diff-side-cell + .lbds-file-diff-side-cell {
+  border-left: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.lbds-file-diff-side-content {
+  display: flex;
+  min-width: 100%;
+}
+
+.lbds-file-diff-side-cell.lbds-file-diff-empty {
+  background: color-mix(in srgb, var(--border) 16%, transparent);
+}
+
+.lbds-file-diff-fold-row .lbds-file-diff-fold-cell {
+  padding: 2px 0;
+}
+
+.lbds-file-diff-fold-row .lbds-file-diff-fold-toggle {
+  margin: 0;
 }
 
 .lbds-file-diff-line {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { FileChoice } from "@la-base-de-sky/catalog-core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSheetUi } from "../src/dialog.js";
 import { removeStyles } from "../src/styles.js";
@@ -1057,5 +1057,459 @@ describe("createSheetUi askFiles", () => {
     expect(ui.requestClose()).toBe(false);
     await expect(second).resolves.toEqual({ action: "cancel" });
     expect(ui.isOpen()).toBe(false);
+  });
+});
+
+
+describe("diff layout selector", () => {
+  const STORAGE_KEY = "lbds-store-diff-layout";
+
+  function clearLayoutStorage(): void {
+    try {
+      globalThis.localStorage?.removeItem(STORAGE_KEY);
+    } catch {
+      // The test may have hidden localStorage on purpose.
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearLayoutStorage();
+  });
+
+  function expandAllDiffs(host: HTMLElement): void {
+    for (const toggle of Array.from(
+      host.querySelectorAll<HTMLButtonElement>(".lbds-file-diff-toggle"),
+    )) {
+      toggle.click();
+    }
+  }
+
+  function sideRows(host: HTMLElement): Array<
+    Array<{ kind: string; num: string | null; text: string | null }>
+  > {
+    return Array.from(
+      host.querySelectorAll<HTMLTableRowElement>(".lbds-file-diff-side-row"),
+    ).map((row) =>
+      Array.from(
+        row.querySelectorAll<HTMLTableCellElement>(".lbds-file-diff-side-cell"),
+      ).map((cell) => ({
+        kind: cell.classList.contains("lbds-file-diff-del")
+          ? "del"
+          : cell.classList.contains("lbds-file-diff-add")
+            ? "add"
+            : cell.classList.contains("lbds-file-diff-empty")
+              ? "empty"
+              : "same",
+        num: cell.querySelector(".lbds-file-diff-num")?.textContent ?? null,
+        text: cell.querySelector(".lbds-file-diff-text")?.textContent ?? null,
+      })),
+    );
+  }
+
+  it("renders unified by default and side-by-side with aligned rows and gaps", async () => {
+    clearLayoutStorage();
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [
+        fileChoice({
+          diff: [
+            { op: "same", text: "cabecera" },
+            { op: "del", text: "vieja 1" },
+            { op: "del", text: "vieja 2" },
+            { op: "add", text: "nueva 1" },
+            { op: "add", text: "nueva 2" },
+            { op: "add", text: "nueva 3" },
+            { op: "same", text: "pie" },
+            { op: "del", text: "solo vieja" },
+            { op: "same", text: "final" },
+          ],
+          added: 1,
+          removed: 1,
+        }),
+      ],
+    });
+
+    expandAllDiffs(host);
+    const layout = host.querySelector<HTMLElement>(".lbds-file-diff-layout");
+    expect(layout?.getAttribute("role")).toBe("group");
+    expect(layout?.getAttribute("aria-label")).toBe("Diff layout");
+    const layoutButtons = (): HTMLButtonElement[] =>
+      Array.from(
+        host.querySelectorAll<HTMLButtonElement>(
+          ".lbds-file-diff-layout button",
+        ),
+      );
+    expect(layoutButtons().map((button) => button.textContent)).toEqual([
+      "Unified",
+      "Side by side",
+    ]);
+    expect(
+      layoutButtons().map((button) => button.getAttribute("aria-pressed")),
+    ).toEqual(["true", "false"]);
+
+    const lines = host.querySelector<HTMLElement>(".lbds-file-diff-lines");
+    expect(lines?.classList.contains("lbds-file-diff-side")).toBe(false);
+    expect(host.querySelectorAll(".lbds-file-diff-line")).toHaveLength(9);
+
+    layoutButtons()[1]?.click();
+    expect(lines?.classList.contains("lbds-file-diff-side")).toBe(true);
+    expect(host.querySelectorAll(".lbds-file-diff-line")).toHaveLength(0);
+    expect(
+      host.querySelector(".lbds-file-diff-scroll .lbds-file-diff-side-table"),
+    ).not.toBeNull();
+    expect(
+      layoutButtons().map((button) => button.getAttribute("aria-pressed")),
+    ).toEqual(["false", "true"]);
+    expect(sideRows(host)).toEqual([
+      [
+        { kind: "same", num: "1", text: "cabecera" },
+        { kind: "same", num: "1", text: "cabecera" },
+      ],
+      [
+        { kind: "del", num: "2", text: "vieja 1" },
+        { kind: "add", num: "2", text: "nueva 1" },
+      ],
+      [
+        { kind: "del", num: "3", text: "vieja 2" },
+        { kind: "add", num: "3", text: "nueva 2" },
+      ],
+      [
+        { kind: "empty", num: "", text: "" },
+        { kind: "add", num: "4", text: "nueva 3" },
+      ],
+      [
+        { kind: "same", num: "4", text: "pie" },
+        { kind: "same", num: "5", text: "pie" },
+      ],
+      [
+        { kind: "del", num: "5", text: "solo vieja" },
+        { kind: "empty", num: "", text: "" },
+      ],
+      [
+        { kind: "same", num: "6", text: "final" },
+        { kind: "same", num: "6", text: "final" },
+      ],
+    ]);
+
+    layoutButtons()[0]?.click();
+    expect(lines?.classList.contains("lbds-file-diff-side")).toBe(false);
+    expect(host.querySelectorAll(".lbds-file-diff-side-row")).toHaveLength(0);
+    expect(host.querySelectorAll(".lbds-file-diff-line")).toHaveLength(9);
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("keeps the chosen layout across open diffs, full screen and later openings", async () => {
+    clearLayoutStorage();
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [
+        fileChoice({ path: "a.txt" }),
+        fileChoice({ path: "b.txt" }),
+      ],
+    });
+
+    expandAllDiffs(host);
+    const diffs = Array.from(
+      host.querySelectorAll<HTMLElement>(".lbds-file-diff-lines"),
+    );
+    expect(diffs).toHaveLength(2);
+    expect(
+      diffs.every((diff) => !diff.classList.contains("lbds-file-diff-side")),
+    ).toBe(true);
+
+    host
+      .querySelector<HTMLButtonElement>(
+        '.lbds-file-diff .lbds-file-diff-layout button[data-layout="side"]',
+      )
+      ?.click();
+    expect(
+      diffs.every((diff) => diff.classList.contains("lbds-file-diff-side")),
+    ).toBe(true);
+    const sidePressed = (): Array<string | null> =>
+      Array.from(
+        host.querySelectorAll<HTMLButtonElement>(
+          '.lbds-file-diff-layout button[data-layout="side"]',
+        ),
+      ).map((button) => button.getAttribute("aria-pressed"));
+    expect(sidePressed()).toEqual(["true", "true"]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("side");
+
+    host.querySelectorAll<HTMLButtonElement>(".lbds-file-diff-fullscreen")[1]?.click();
+    const viewer = host.querySelector<HTMLElement>(".lbds-file-diff-viewer");
+    expect(
+      viewer
+        ?.querySelector(
+          '.lbds-file-diff-layout button[data-layout="side"]',
+        )
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      viewer
+        ?.querySelector(".lbds-file-diff-lines")
+        ?.classList.contains("lbds-file-diff-side"),
+    ).toBe(true);
+    expect(viewer?.querySelector(".lbds-file-diff-side-table")).not.toBeNull();
+
+    viewer
+      ?.querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="unified"]',
+      )
+      ?.click();
+    expect(
+      viewer
+        ?.querySelector(".lbds-file-diff-lines")
+        ?.classList.contains("lbds-file-diff-side"),
+    ).toBe(false);
+    expect(viewer?.querySelector(".lbds-file-diff-line")).not.toBeNull();
+    expect(
+      diffs.every((diff) => !diff.classList.contains("lbds-file-diff-side")),
+    ).toBe(true);
+    expect(sidePressed()).toEqual(["false", "false", "false"]);
+
+    viewer
+      ?.querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="side"]',
+      )
+      ?.click();
+    expect(viewer?.querySelector(".lbds-file-diff-side-table")).not.toBeNull();
+    expect(
+      diffs.every((diff) => diff.classList.contains("lbds-file-diff-side")),
+    ).toBe(true);
+    viewer
+      ?.querySelector<HTMLButtonElement>(".lbds-image-viewer-close")
+      ?.click();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("side");
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+    document.body.replaceChildren();
+
+    const second = createHost();
+    const secondUi = createSheetUi(second.host);
+    const secondAnswer = secondUi.askFiles({
+      title: "Otra vez",
+      blocks: [],
+      files: [fileChoice()],
+    });
+    expandAllDiffs(second.host);
+    expect(
+      second.host
+        .querySelector(".lbds-file-diff-lines")
+        ?.classList.contains("lbds-file-diff-side"),
+    ).toBe(true);
+    expect(
+      second.host
+        .querySelector(
+          '.lbds-file-diff-layout button[data-layout="side"]',
+        )
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      second.host
+        .querySelector(
+          '.lbds-file-diff-layout button[data-layout="unified"]',
+        )
+        ?.getAttribute("aria-pressed"),
+    ).toBe("false");
+    buttons(second.host)[2]?.click();
+    await expect(secondAnswer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("falls back to memory when localStorage is unavailable", async () => {
+    vi.stubGlobal("localStorage", undefined);
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [fileChoice()],
+    });
+    expandAllDiffs(host);
+    const lines = host.querySelector<HTMLElement>(".lbds-file-diff-lines");
+    expect(lines?.classList.contains("lbds-file-diff-side")).toBe(false);
+    host
+      .querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="side"]',
+      )
+      ?.click();
+    expect(lines?.classList.contains("lbds-file-diff-side")).toBe(true);
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+    document.body.replaceChildren();
+
+    const second = createHost();
+    const secondUi = createSheetUi(second.host);
+    const secondAnswer = secondUi.askFiles({
+      title: "Otra vez",
+      blocks: [],
+      files: [fileChoice()],
+    });
+    expandAllDiffs(second.host);
+    expect(
+      second.host
+        .querySelector(".lbds-file-diff-lines")
+        ?.classList.contains("lbds-file-diff-side"),
+    ).toBe(true);
+    buttons(second.host)[2]?.click();
+    await expect(secondAnswer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("navigates changes and folds unchanged lines in both layouts", async () => {
+    clearLayoutStorage();
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [
+        fileChoice({
+          diff: [
+            { op: "same", text: "cabecera" },
+            { op: "del", text: "vieja 1" },
+            { op: "add", text: "nueva 1" },
+            { op: "same", text: "medio 1" },
+            { op: "same", text: "medio 2" },
+            { op: "same", text: "medio 3" },
+            { op: "same", text: "medio 4" },
+            { op: "same", text: "medio 5" },
+            { op: "same", text: "medio 6" },
+            { op: "same", text: "medio 7" },
+            { op: "del", text: "vieja 2" },
+            { op: "add", text: "nueva 2" },
+            { op: "same", text: "final" },
+          ],
+          added: 2,
+          removed: 2,
+        }),
+      ],
+    });
+
+    expandAllDiffs(host);
+    host.querySelector<HTMLButtonElement>(".lbds-file-diff-fullscreen")?.click();
+    const viewer = (): HTMLElement | null =>
+      host.querySelector<HTMLElement>(".lbds-file-diff-viewer");
+    const activeTexts = (): Array<string | null> =>
+      Array.from(
+        viewer()?.querySelectorAll<HTMLElement>(
+          ".lbds-file-diff-change-active .lbds-file-diff-text",
+        ) ?? [],
+      ).map((line) => line.textContent);
+    const next = (): HTMLButtonElement | null | undefined =>
+      viewer()?.querySelector<HTMLButtonElement>(".lbds-file-diff-next-change");
+    const previous = (): HTMLButtonElement | null | undefined =>
+      viewer()?.querySelector<HTMLButtonElement>(".lbds-file-diff-prev-change");
+
+    next()?.click();
+    expect(activeTexts()).toEqual(["vieja 1", "nueva 1"]);
+    viewer()
+      ?.querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="side"]',
+      )
+      ?.click();
+    expect(viewer()?.querySelector(".lbds-file-diff-side-table")).not.toBeNull();
+    expect(activeTexts()).toEqual(["vieja 1", "nueva 1"]);
+    next()?.click();
+    expect(activeTexts()).toEqual(["vieja 2", "nueva 2"]);
+    previous()?.click();
+    expect(activeTexts()).toEqual(["vieja 1", "nueva 1"]);
+
+    const fold = (): HTMLButtonElement | null | undefined =>
+      viewer()?.querySelector<HTMLButtonElement>(".lbds-file-diff-fold-toggle");
+    const sideMediumCount = (): number =>
+      Array.from(
+        viewer()?.querySelectorAll<HTMLElement>(".lbds-file-diff-text") ?? [],
+      ).filter((line) => line.textContent === "medio 4").length;
+    expect(fold()?.textContent).toBe("⋯ 1 unchanged line ⋯");
+    expect(sideMediumCount()).toBe(0);
+    fold()?.click();
+    expect(sideMediumCount()).toBe(2);
+    fold()?.click();
+    expect(sideMediumCount()).toBe(0);
+
+    viewer()
+      ?.querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="unified"]',
+      )
+      ?.click();
+    expect(viewer()?.querySelector(".lbds-file-diff-line")).not.toBeNull();
+    next()?.click();
+    expect(activeTexts()).toEqual(["vieja 2", "nueva 2"]);
+    previous()?.click();
+    expect(activeTexts()).toEqual(["vieja 1", "nueva 1"]);
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("escapes HTML in side-by-side layout and full screen", async () => {
+    clearLayoutStorage();
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [
+        fileChoice({
+          path: '<img src=x onerror="alert(1)">.txt',
+          reason: '<script>alert("x")</script>',
+          diff: [
+            { op: "del", text: "<i>viejo</i>" },
+            { op: "add", text: "<b>hola</b>" },
+          ],
+          added: 1,
+          removed: 1,
+        }),
+      ],
+    });
+
+    expandAllDiffs(host);
+    host
+      .querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="side"]',
+      )
+      ?.click();
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.querySelector("script")).toBeNull();
+    expect(host.querySelector("i")).toBeNull();
+    expect(host.querySelector("b")).toBeNull();
+    expect(
+      Array.from(
+        host.querySelectorAll<HTMLElement>(".lbds-file-diff-side .lbds-file-diff-text"),
+      ).map((line) => line.textContent),
+    ).toEqual(["<i>viejo</i>", "<b>hola</b>"]);
+
+    host.querySelector<HTMLButtonElement>(".lbds-file-diff-fullscreen")?.click();
+    const viewer = host.querySelector<HTMLElement>(".lbds-file-diff-viewer");
+    expect(viewer?.querySelector(".lbds-file-diff-side-table")).not.toBeNull();
+    expect(viewer?.querySelector("b")).toBeNull();
+    expect(
+      Array.from(
+        viewer?.querySelectorAll<HTMLElement>(".lbds-file-diff-text") ?? [],
+      ).map((line) => line.textContent),
+    ).toEqual(["<i>viejo</i>", "<b>hola</b>"]);
+    viewer
+      ?.querySelector<HTMLButtonElement>(
+        '.lbds-file-diff-layout button[data-layout="unified"]',
+      )
+      ?.click();
+    expect(viewer?.querySelector(".lbds-file-diff-line")).not.toBeNull();
+    expect(viewer?.querySelector("b")).toBeNull();
+    expect(
+      Array.from(
+        viewer?.querySelectorAll<HTMLElement>(".lbds-file-diff-text") ?? [],
+      ).map((line) => line.textContent),
+    ).toEqual(["<i>viejo</i>", "<b>hola</b>"]);
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
   });
 });

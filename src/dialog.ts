@@ -146,9 +146,49 @@ type DiffBlock =
   | { kind: "line"; line: DiffEntry }
   | { kind: "fold"; count: number; lines: DiffEntry[] };
 
-interface RenderedDiff {
-  element: HTMLElement;
-  changedBlocks: HTMLElement[][];
+type DiffLayout = "unified" | "side";
+
+const DIFF_LAYOUT_STORAGE_KEY = "lbds-store-diff-layout";
+let memoryDiffLayout: DiffLayout = "unified";
+
+function isDiffLayout(value: unknown): value is DiffLayout {
+  return value === "unified" || value === "side";
+}
+
+function localStorageOrNull(): Storage | null {
+  try {
+    return typeof globalThis.localStorage === "undefined"
+      ? null
+      : globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readDiffLayout(): DiffLayout {
+  const storage = localStorageOrNull();
+  if (storage !== null) {
+    try {
+      const value = storage.getItem(DIFF_LAYOUT_STORAGE_KEY);
+      return isDiffLayout(value) ? value : "unified";
+    } catch {
+      // Fall back to the in-memory preference.
+    }
+  }
+  return memoryDiffLayout;
+}
+
+function writeDiffLayout(layout: DiffLayout): void {
+  const storage = localStorageOrNull();
+  if (storage !== null) {
+    try {
+      storage.setItem(DIFF_LAYOUT_STORAGE_KEY, layout);
+      return;
+    } catch {
+      // Fall back to the in-memory preference.
+    }
+  }
+  memoryDiffLayout = layout;
 }
 
 function numberDiffLines(diff: DiffLine[]): DiffEntry[] {
@@ -242,59 +282,319 @@ function diffLineElement(doc: Document, line: DiffEntry): HTMLElement {
   return row;
 }
 
-function renderDiffLines(doc: Document, diff: DiffLine[]): RenderedDiff {
+interface SideRowPair {
+  left: DiffEntry | null;
+  right: DiffEntry | null;
+}
+
+type SideBlock =
+  | { kind: "same"; line: DiffEntry }
+  | { kind: "change"; rows: SideRowPair[] }
+  | { kind: "fold"; lines: DiffEntry[] };
+
+function sideBlocksFrom(blocks: DiffBlock[]): SideBlock[] {
+  const result: SideBlock[] = [];
+  let pending: DiffEntry[] = [];
+  const flush = (): void => {
+    if (pending.length === 0) {
+      return;
+    }
+    const deleted = pending.filter((line) => line.op === "del");
+    const added = pending.filter((line) => line.op === "add");
+    const total = Math.max(deleted.length, added.length);
+    const rows: SideRowPair[] = [];
+    for (let index = 0; index < total; index++) {
+      rows.push({
+        left: deleted[index] ?? null,
+        right: added[index] ?? null,
+      });
+    }
+    result.push({ kind: "change", rows });
+    pending = [];
+  };
+  for (const block of blocks) {
+    if (block.kind === "fold") {
+      flush();
+      result.push({ kind: "fold", lines: block.lines });
+      continue;
+    }
+    if (block.line.op === "same") {
+      flush();
+      result.push({ kind: "same", line: block.line });
+    } else {
+      pending.push(block.line);
+    }
+  }
+  flush();
+  return result;
+}
+
+function sideCellElement(
+  doc: Document,
+  line: DiffEntry | null,
+  side: "before" | "after",
+): HTMLTableCellElement {
+  const cell = doc.createElement("td");
+  const kind =
+    line === null
+      ? "empty"
+      : line.op === "add"
+        ? "add"
+        : line.op === "del"
+          ? "del"
+          : "same";
+  cell.className = `lbds-file-diff-side-cell lbds-file-diff-${kind}`;
+  cell.classList.add(
+    side === "before"
+      ? "lbds-file-diff-side-current"
+      : "lbds-file-diff-side-new",
+  );
+  const content = doc.createElement("div");
+  content.className = "lbds-file-diff-side-content";
+  const num = doc.createElement("span");
+  num.className = `lbds-file-diff-num lbds-file-diff-num-${side}`;
+  num.textContent = line === null ? "" : String(line[side] ?? "");
+  const text = doc.createElement("span");
+  text.className = "lbds-file-diff-text";
+  text.textContent = line === null ? "" : line.text;
+  content.append(num, text);
+  cell.append(content);
+  return cell;
+}
+
+function sideRowElement(
+  doc: Document,
+  left: DiffEntry | null,
+  right: DiffEntry | null,
+): { row: HTMLTableRowElement; cells: HTMLTableCellElement[] } {
+  const row = doc.createElement("tr");
+  row.className = "lbds-file-diff-side-row";
+  const leftCell = sideCellElement(doc, left, "before");
+  const rightCell = sideCellElement(doc, right, "after");
+  row.append(leftCell, rightCell);
+  return { row, cells: [leftCell, rightCell] };
+}
+
+interface DiffController {
+  readonly element: HTMLElement;
+  changedCount(): number;
+  activeChange(): number;
+  selectChange(index: number, scroll?: boolean): void;
+  setLayout(layout: DiffLayout): void;
+}
+
+function createDiffController(
+  doc: Document,
+  diff: DiffLine[],
+  initialLayout: DiffLayout,
+): DiffController {
   const blocks = foldDiffLines(numberDiffLines(diff));
   const element = doc.createElement("div");
   element.className = "lbds-file-diff-lines";
-  const changedBlocks: HTMLElement[][] = [];
-  let currentBlock: HTMLElement[] | null = null;
+  const expandedFolds = new Set<number>();
+  let layout = initialLayout;
+  let changedBlocks: HTMLElement[][] = [];
+  let activeIndex = -1;
 
-  for (const block of blocks) {
-    if (block.kind === "line") {
-      const row = diffLineElement(doc, block.line);
-      element.append(row);
-      if (block.line.op === "same") {
-        currentBlock = null;
-      } else {
-        if (currentBlock === null) {
-          currentBlock = [];
-          changedBlocks.push(currentBlock);
-        }
-        currentBlock.push(row);
+  const foldKey = (lines: DiffEntry[]): number => lines[0]?.before ?? 0;
+
+  function applyActive(): void {
+    for (let index = 0; index < changedBlocks.length; index++) {
+      for (const cell of changedBlocks[index] ?? []) {
+        cell.classList.toggle(
+          "lbds-file-diff-change-active",
+          index === activeIndex,
+        );
       }
-      continue;
     }
-    currentBlock = null;
-    const toggle = doc.createElement("button");
-    toggle.type = "button";
-    toggle.className = "ms-btn lbds-file-diff-fold-toggle";
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.textContent = foldLabel(block.count);
-    const hidden = doc.createElement("div");
-    hidden.className = "lbds-file-diff-fold-lines";
-    hidden.hidden = true;
-    let filled = false;
-    toggle.addEventListener("click", () => {
-      const expanded = toggle.getAttribute("aria-expanded") === "true";
-      const next = !expanded;
-      if (next) {
-        if (!filled) {
-          for (const line of block.lines) {
-            hidden.append(diffLineElement(doc, line));
-          }
-          filled = true;
-        }
-      } else {
-        hidden.replaceChildren();
-        filled = false;
-      }
-      toggle.setAttribute("aria-expanded", String(next));
-      hidden.hidden = !next;
-    });
-    element.append(toggle, hidden);
   }
 
-  return { element, changedBlocks };
+  function renderUnified(): void {
+    const children: HTMLElement[] = [];
+    const changed: HTMLElement[][] = [];
+    let currentBlock: HTMLElement[] | null = null;
+    for (const block of blocks) {
+      if (block.kind === "line") {
+        const row = diffLineElement(doc, block.line);
+        children.push(row);
+        if (block.line.op === "same") {
+          currentBlock = null;
+        } else {
+          if (currentBlock === null) {
+            currentBlock = [];
+            changed.push(currentBlock);
+          }
+          currentBlock.push(row);
+        }
+        continue;
+      }
+      currentBlock = null;
+      const key = foldKey(block.lines);
+      let expanded = expandedFolds.has(key);
+      const toggle = doc.createElement("button");
+      toggle.type = "button";
+      toggle.className = "ms-btn lbds-file-diff-fold-toggle";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = foldLabel(block.count);
+      const hidden = doc.createElement("div");
+      hidden.className = "lbds-file-diff-fold-lines";
+      hidden.hidden = !expanded;
+      const fill = (): void => {
+        hidden.replaceChildren(
+          ...block.lines.map((line) => diffLineElement(doc, line)),
+        );
+      };
+      if (expanded) {
+        fill();
+      }
+      toggle.addEventListener("click", () => {
+        expanded = !expanded;
+        if (expanded) {
+          expandedFolds.add(key);
+          fill();
+        } else {
+          expandedFolds.delete(key);
+          hidden.replaceChildren();
+        }
+        toggle.setAttribute("aria-expanded", String(expanded));
+        hidden.hidden = !expanded;
+      });
+      children.push(toggle, hidden);
+    }
+    element.classList.remove("lbds-file-diff-side");
+    element.replaceChildren(...children);
+    changedBlocks = changed;
+    applyActive();
+  }
+
+  function renderSide(): void {
+    element.classList.add("lbds-file-diff-side");
+    const table = doc.createElement("table");
+    table.className = "lbds-file-diff-side-table";
+    const head = doc.createElement("thead");
+    const headRow = doc.createElement("tr");
+    headRow.className = "lbds-file-diff-side-header";
+    for (const label of [tr("Current"), tr("New")]) {
+      const th = doc.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      headRow.append(th);
+    }
+    head.append(headRow);
+
+    const body = doc.createElement("tbody");
+    const changed: HTMLElement[][] = [];
+    for (const block of sideBlocksFrom(blocks)) {
+      if (block.kind === "same") {
+        body.append(sideRowElement(doc, block.line, block.line).row);
+        continue;
+      }
+      if (block.kind === "change") {
+        const cells: HTMLElement[] = [];
+        for (const pair of block.rows) {
+          const { row, cells: rowCells } = sideRowElement(
+            doc,
+            pair.left,
+            pair.right,
+          );
+          body.append(row);
+          const leftCell = rowCells[0];
+          const rightCell = rowCells[1];
+          if (pair.left !== null && leftCell !== undefined) {
+            cells.push(leftCell);
+          }
+          if (pair.right !== null && rightCell !== undefined) {
+            cells.push(rightCell);
+          }
+        }
+        changed.push(cells);
+        continue;
+      }
+      const key = foldKey(block.lines);
+      let expanded = expandedFolds.has(key);
+      const toggleRow = doc.createElement("tr");
+      toggleRow.className = "lbds-file-diff-fold-row";
+      const toggleCell = doc.createElement("td");
+      toggleCell.className = "lbds-file-diff-fold-cell";
+      toggleCell.colSpan = 2;
+      const toggle = doc.createElement("button");
+      toggle.type = "button";
+      toggle.className = "ms-btn lbds-file-diff-fold-toggle";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = foldLabel(block.lines.length);
+      toggleCell.append(toggle);
+      toggleRow.append(toggleCell);
+      body.append(toggleRow);
+      let hiddenRows: HTMLElement[] = [];
+      const fill = (): void => {
+        if (hiddenRows.length > 0) {
+          return;
+        }
+        hiddenRows = block.lines.map((line) => {
+          const { row } = sideRowElement(doc, line, line);
+          row.classList.add("lbds-file-diff-side-fold-line");
+          return row;
+        });
+        toggleRow.after(...hiddenRows);
+      };
+      const clear = (): void => {
+        for (const row of hiddenRows) {
+          row.remove();
+        }
+        hiddenRows = [];
+      };
+      if (expanded) {
+        fill();
+      }
+      toggle.addEventListener("click", () => {
+        expanded = !expanded;
+        if (expanded) {
+          expandedFolds.add(key);
+          fill();
+        } else {
+          expandedFolds.delete(key);
+          clear();
+        }
+        toggle.setAttribute("aria-expanded", String(expanded));
+      });
+    }
+    table.append(head, body);
+    element.replaceChildren(table);
+    changedBlocks = changed;
+    applyActive();
+  }
+
+  function render(): void {
+    if (layout === "side") {
+      renderSide();
+    } else {
+      renderUnified();
+    }
+  }
+
+  render();
+  return {
+    element,
+    changedCount: () => changedBlocks.length,
+    activeChange: () => activeIndex,
+    selectChange(index, scroll = false) {
+      activeIndex = index;
+      applyActive();
+      if (scroll) {
+        changedBlocks[index]?.[0]?.scrollIntoView?.({
+          block: "center",
+          inline: "nearest",
+        });
+      }
+    },
+    setLayout(next) {
+      if (layout === next) {
+        return;
+      }
+      layout = next;
+      render();
+    },
+  };
 }
 
 /** Bytes the UI may attach to a FileChoice to preview PNG conflicts. */
@@ -430,6 +730,84 @@ export function createSheetUi(
   let viewer: HTMLElement | null = null;
   let viewerKeyHandler: ((event: KeyboardEvent) => void) | null = null;
   let viewerReturnFocus: HTMLElement | null = null;
+  let diffLayout: DiffLayout = readDiffLayout();
+  const diffControllers = new Set<DiffController>();
+
+  function syncLayoutButtons(): void {
+    if (sheet === null) {
+      return;
+    }
+    const buttons = sheet.querySelectorAll<HTMLButtonElement>(
+      ".lbds-file-diff-layout button[data-layout]",
+    );
+    for (const button of Array.from(buttons)) {
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.layout === diffLayout),
+      );
+    }
+  }
+
+  function setDiffLayout(next: DiffLayout): void {
+    if (diffLayout !== next) {
+      diffLayout = next;
+      writeDiffLayout(next);
+    }
+    syncLayoutButtons();
+    for (const controller of Array.from(diffControllers)) {
+      if (!controller.element.isConnected) {
+        diffControllers.delete(controller);
+        continue;
+      }
+      controller.setLayout(diffLayout);
+    }
+  }
+
+  function createDiffControllerElement(diff: DiffLine[]): DiffController {
+    const controller = createDiffController(
+      sheet?.ownerDocument ?? host.ownerDocument,
+      diff,
+      diffLayout,
+    );
+    diffControllers.add(controller);
+    return controller;
+  }
+
+  function createLayoutSelector(doc: Document): HTMLElement {
+    const group = doc.createElement("div");
+    group.className = "lbds-file-diff-layout";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", tr("Diff layout"));
+    const options: Array<{
+      value: DiffLayout;
+      label: string;
+      className: string;
+    }> = [
+      {
+        value: "unified",
+        label: tr("Unified"),
+        className: "lbds-file-diff-layout-unified",
+      },
+      {
+        value: "side",
+        label: tr("Side by side"),
+        className: "lbds-file-diff-layout-side",
+      },
+    ];
+    for (const option of options) {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = `ms-btn ${option.className}`;
+      button.dataset.layout = option.value;
+      button.textContent = option.label;
+      button.setAttribute("aria-pressed", String(diffLayout === option.value));
+      button.addEventListener("click", () => {
+        setDiffLayout(option.value);
+      });
+      group.append(button);
+    }
+    return group;
+  }
 
   function isOpen(): boolean {
     return sheet !== null;
@@ -645,39 +1023,25 @@ export function createSheetUi(
     const title = doc.createElement("span");
     title.className = "lbds-file-diff-viewer-title";
     title.textContent = file.path;
-    toolbar.append(title);
 
-    const rendered = renderDiffLines(doc, diff);
-    const blocks = rendered.changedBlocks;
-    let currentChange = -1;
-    const selectChange = (index: number): void => {
-      currentChange = index;
-      for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
-        for (const line of blocks[blockIndex] ?? []) {
-          line.classList.toggle(
-            "lbds-file-diff-change-active",
-            blockIndex === index,
-          );
-        }
-      }
-      blocks[index]?.[0]?.scrollIntoView?.({
-        block: "center",
-        inline: "nearest",
-      });
-    };
+    const controller = createDiffControllerElement(diff);
     const step = (delta: number): void => {
-      if (blocks.length === 0) {
+      const count = controller.changedCount();
+      if (count === 0) {
         return;
       }
+      const current = controller.activeChange();
       const next =
-        currentChange === -1
+        current === -1
           ? delta > 0
             ? 0
-            : blocks.length - 1
-          : (currentChange + delta + blocks.length) % blocks.length;
-      selectChange(next);
+            : count - 1
+          : (current + delta + count) % count;
+      controller.selectChange(next, true);
     };
-    if (blocks.length > 0) {
+    const layoutSelector = createLayoutSelector(doc);
+    toolbar.append(title, layoutSelector);
+    if (controller.changedCount() > 0) {
       const previous = doc.createElement("button");
       previous.type = "button";
       previous.className = "ms-btn lbds-file-diff-prev-change";
@@ -697,7 +1061,7 @@ export function createSheetUi(
 
     const content = doc.createElement("div");
     content.className = "lbds-file-diff-viewer-content";
-    content.append(rendered.element);
+    content.append(controller.element);
     layer.append(closeButton, toolbar, content);
 
     layer.addEventListener("click", (event) => {
@@ -787,6 +1151,7 @@ export function createSheetUi(
 
   function closeSheet(): void {
     closeViewer(false);
+    diffControllers.clear();
     const current = sheet;
     sheet = null;
     titleElement = null;
@@ -945,7 +1310,7 @@ export function createSheetUi(
       container.append(note);
       return;
     }
-    const rendered = renderDiffLines(doc, diff);
+    const controller = createDiffControllerElement(diff);
     const toolbar = doc.createElement("div");
     toolbar.className = "lbds-file-diff-toolbar";
     const fullscreen = doc.createElement("button");
@@ -955,10 +1320,10 @@ export function createSheetUi(
     fullscreen.addEventListener("click", () => {
       openDiffViewer(file, diff, fullscreen);
     });
-    toolbar.append(fullscreen);
+    toolbar.append(createLayoutSelector(doc), fullscreen);
     const scroll = doc.createElement("div");
     scroll.className = "lbds-file-diff-scroll";
-    scroll.append(rendered.element);
+    scroll.append(controller.element);
     container.append(toolbar, scroll);
   }
 
@@ -1205,6 +1570,7 @@ export function createSheetUi(
     async askFiles(dialog): Promise<FilesDialogAnswer> {
       busy = false;
       view = null;
+      diffLayout = readDiffLayout();
       revokeObjectUrls();
       const previews = new Map<string, PreviewImages>();
       if (options.loadPreview !== undefined) {

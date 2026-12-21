@@ -61,6 +61,14 @@ describe("file conflict layout and PNG preview", () => {
     expect(CSS).toContain(".lbds-sheet.lbds-sheet-files .lbds-dialog-actions");
   });
 
+  it("lays out the side-by-side diff in two columns with horizontal scroll", () => {
+    expect(CSS).toContain(".lbds-file-diff-layout");
+    expect(CSS).toContain(".lbds-file-diff-layout .ms-btn[aria-pressed=\"true\"]");
+    expect(CSS).toContain(".lbds-file-diff-side-table");
+    expect(CSS).toContain("min-width: 340px");
+    expect(CSS).toContain(".lbds-file-diff-scroll");
+  });
+
   it("renders PNG previews with a checkerboard, pixelated zoom and viewer", () => {
     expect(CSS).toContain("image-rendering: pixelated");
     expect(CSS).toContain("repeating-conic-gradient");
