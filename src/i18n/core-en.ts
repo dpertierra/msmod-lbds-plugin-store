@@ -13,6 +13,10 @@ export const CORE_EN: Record<string, string> = {
     "These files were installed by {name} and this resource brings its own version:",
   "Estos archivos ya existen en tu proyecto y no los instaló {installer}, o los has cambiado:":
     "These files already exist in your project and were not installed by {installer}, or you have changed them:",
+  "Elige qué archivos quieres reemplazar:":
+    "Choose which files you want to replace:",
+  "Lo instaló {name}": "Installed by {name}",
+  "Ya existía o lo cambiaste": "It already existed or you changed it",
   "Reemplazarlos": "Replace them",
   "Conservar los actuales": "Keep the current ones",
   "Este plugin ya está instalado a mano en otra carpeta. Hay que borrarla para que el juego no lo cargue dos veces:":

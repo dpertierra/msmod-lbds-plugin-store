@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { FileChoice } from "@la-base-de-sky/catalog-core";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createSheetUi } from "../src/dialog.js";
@@ -176,5 +177,373 @@ describe("createSheetUi", () => {
     buttons(host)[0]?.click();
     await expect(second).resolves.toBe("close");
     ui.close();
+  });
+});
+
+function fileChoice(overrides: Partial<FileChoice> = {}): FileChoice {
+  return {
+    path: "Graphics/a.txt",
+    reason: "Ya existía o lo cambiaste",
+    added: 1,
+    removed: 1,
+    binary: false,
+    diff: [
+      { op: "del", text: "viejo" },
+      { op: "add", text: "nuevo" },
+    ],
+    checked: true,
+    ...overrides,
+  };
+}
+
+function fileInputs(host: HTMLElement): HTMLInputElement[] {
+  return Array.from(
+    host.querySelectorAll<HTMLInputElement>(
+      '.lbds-file-choice-list input[type="checkbox"]',
+    ),
+  );
+}
+
+describe("createSheetUi askFiles", () => {
+  it("shows every file checked with its reason and applies the selected ones", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [{ kind: "text", text: "Elige qué archivos quieres reemplazar:" }],
+      files: [
+        fileChoice({ path: "a.txt" }),
+        fileChoice({ path: "b.txt", reason: "Lo instaló Beta" }),
+        fileChoice({ path: "c.txt" }),
+      ],
+    });
+
+    const inputs = fileInputs(host);
+    expect(inputs).toHaveLength(3);
+    expect(inputs.every((input) => input.checked)).toBe(true);
+    expect(
+      inputs.every((input) => input.closest("label") !== null),
+    ).toBe(true);
+    const layer = sheet(host);
+    expect(layer?.textContent).toContain("a.txt");
+    expect(layer?.textContent).toContain("Lo instaló Beta");
+    expect(layer?.textContent).toContain("+1 −1");
+    expect(layer?.textContent).toContain("Elige qué archivos quieres reemplazar:");
+
+    const [apply] = buttons(host);
+    expect(apply?.textContent).toBe("Replace selected (3)");
+
+    inputs[1]!.checked = false;
+    inputs[1]!.dispatchEvent(new Event("change"));
+    expect(apply?.textContent).toBe("Replace selected (2)");
+
+    apply?.click();
+    await expect(answer).resolves.toEqual({
+      action: "apply",
+      overwrite: ["a.txt", "c.txt"],
+    });
+  });
+
+  it("marks and unmarks all files, disables applying at zero and keeps all", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [fileChoice({ path: "a.txt" }), fileChoice({ path: "b.txt" })],
+    });
+
+    const inputs = fileInputs(host);
+    const toggle = host.querySelector<HTMLButtonElement>(".lbds-file-toggle-all");
+    const [apply] = buttons(host);
+    expect(toggle?.textContent).toBe("Unmark all");
+
+    toggle?.click();
+    expect(inputs.every((input) => !input.checked)).toBe(true);
+    expect(apply?.disabled).toBe(true);
+    expect(apply?.textContent).toBe("Replace selected (0)");
+    expect(toggle?.textContent).toBe("Mark all");
+
+    toggle?.click();
+    expect(inputs.every((input) => input.checked)).toBe(true);
+    expect(apply?.disabled).toBe(false);
+    expect(apply?.textContent).toBe("Replace selected (2)");
+    expect(toggle?.textContent).toBe("Unmark all");
+
+    const keep = buttons(host)[1];
+    expect(keep?.textContent).toBe("Keep all");
+    keep?.click();
+    await expect(answer).resolves.toEqual({ action: "apply", overwrite: [] });
+  });
+
+  it("expands the diff with at most three context lines around changes", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const diff = [
+      { op: "same" as const, text: "linea 0" },
+      { op: "same" as const, text: "linea 1" },
+      { op: "same" as const, text: "linea 2" },
+      { op: "same" as const, text: "linea 3" },
+      { op: "same" as const, text: "linea 4" },
+      { op: "del" as const, text: "vieja" },
+      { op: "add" as const, text: "nueva" },
+      { op: "same" as const, text: "linea 5" },
+      { op: "same" as const, text: "linea 6" },
+      { op: "same" as const, text: "linea 7" },
+      { op: "same" as const, text: "linea 8" },
+      { op: "same" as const, text: "linea 9" },
+    ];
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [fileChoice({ diff, added: 1, removed: 1 })],
+    });
+
+    const toggle = host.querySelector<HTMLButtonElement>(".lbds-file-diff-toggle");
+    const container = host.querySelector<HTMLElement>(".lbds-file-diff");
+    expect(toggle?.textContent).toBe("View changes");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.hidden).toBe(true);
+
+    toggle?.click();
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(container?.hidden).toBe(false);
+
+    const lines = Array.from(
+      host.querySelectorAll<HTMLElement>(".lbds-file-diff-line"),
+    );
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "linea 2",
+      "linea 3",
+      "linea 4",
+      "vieja",
+      "nueva",
+      "linea 5",
+      "linea 6",
+      "linea 7",
+    ]);
+    expect(lines[0]?.className).toContain("lbds-file-diff-same");
+    expect(lines[3]?.className).toContain("lbds-file-diff-del");
+    expect(lines[4]?.className).toContain("lbds-file-diff-add");
+
+    toggle?.click();
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.hidden).toBe(true);
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("explains that a binary file cannot be compared", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const answer = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [
+        fileChoice({
+          path: "Graphics/x.bin",
+          binary: true,
+          diff: null,
+          added: null,
+          removed: null,
+        }),
+      ],
+    });
+
+    host
+      .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+      ?.click();
+    const container = host.querySelector<HTMLElement>(".lbds-file-diff");
+    expect(container?.hidden).toBe(false);
+    expect(container?.textContent).toBe(
+      "Binary file: the difference cannot be shown",
+    );
+    expect(host.querySelectorAll(".lbds-file-diff-line")).toHaveLength(0);
+
+    buttons(host)[2]?.click();
+    await expect(answer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("shows both PNG versions and revokes their URLs when closed", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    let counter = 0;
+    const created: string[] = [];
+    const revoked: string[] = [];
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = () => {
+      counter += 1;
+      const url = `blob:test-${counter}`;
+      created.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url: string) => {
+      revoked.push(url);
+    };
+    try {
+      const file = {
+        ...fileChoice({
+          path: "Graphics/x.png",
+          binary: true,
+          diff: null,
+          added: null,
+          removed: null,
+        }),
+        current: new Uint8Array([137, 80, 78, 71]),
+        incoming: new Uint8Array([137, 80, 78, 71, 1]),
+      } as FileChoice;
+      const answer = ui.askFiles({
+        title: "Instalar Alfa",
+        blocks: [],
+        files: [file],
+      });
+
+      host
+        .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+        ?.click();
+      const images = Array.from(
+        host.querySelectorAll<HTMLImageElement>(".lbds-file-preview-image"),
+      );
+      expect(images).toHaveLength(2);
+      expect(images.map((image) => image.getAttribute("src"))).toEqual([
+        "blob:test-1",
+        "blob:test-2",
+      ]);
+      expect(images.map((image) => image.alt)).toEqual(["Current", "New"]);
+      expect(host.querySelector(".lbds-file-preview")?.textContent).toContain(
+        "Current",
+      );
+      expect(host.querySelector(".lbds-file-preview")?.textContent).toContain(
+        "New",
+      );
+
+      buttons(host)[2]?.click();
+      await expect(answer).resolves.toEqual({ action: "cancel" });
+      expect(revoked).toEqual(["blob:test-1", "blob:test-2"]);
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it("loads PNG previews from the provided resolver", async () => {
+    const { host } = createHost();
+    const requested: string[] = [];
+    const ui = createSheetUi(host, {
+      async loadPreview(path) {
+        requested.push(path);
+        return {
+          current: new Uint8Array([1, 2, 3]),
+          incoming: new Uint8Array([4, 5, 6]),
+        };
+      },
+    });
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = () => "blob:resolver";
+    URL.revokeObjectURL = () => {};
+    try {
+      const answer = ui.askFiles({
+        title: "Instalar Alfa",
+        blocks: [],
+        files: [
+          fileChoice({
+            path: "Graphics/x.png",
+            binary: true,
+            diff: null,
+            added: null,
+            removed: null,
+          }),
+          fileChoice({ path: "a.txt" }),
+        ],
+      });
+      await Promise.resolve();
+
+      expect(requested).toEqual(["Graphics/x.png"]);
+      host
+        .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+        ?.click();
+      const images = host.querySelectorAll<HTMLImageElement>(
+        ".lbds-file-preview-image",
+      );
+      expect(images).toHaveLength(2);
+      expect(images[0]?.getAttribute("src")).toBe("blob:resolver");
+
+      buttons(host)[2]?.click();
+      await expect(answer).resolves.toEqual({ action: "cancel" });
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it("escapes HTML from paths, reasons and diff content", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const path = '<img src=x onerror="alert(1)">.txt';
+    const reason = '<script>alert("x")</script>';
+    const answer = ui.askFiles({
+      title: "<b>Título</b>",
+      blocks: [{ kind: "text", text: "<em>Bloque</em>" }],
+      files: [
+        fileChoice({
+          path,
+          reason,
+          diff: [{ op: "add", text: "<b>hola</b>" }],
+          added: 1,
+          removed: 0,
+        }),
+      ],
+    });
+
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.querySelector("script")).toBeNull();
+    expect(host.querySelector("em")).toBeNull();
+    expect(host.querySelector(".lbds-file-choice-name")?.textContent).toBe(path);
+    expect(host.querySelector(".lbds-file-choice-reason")?.textContent).toBe(
+      reason,
+    );
+
+    host
+      .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+      ?.click();
+    const line = host.querySelector<HTMLElement>(".lbds-file-diff-line");
+    expect(line?.textContent).toBe("<b>hola</b>");
+    expect(host.querySelector(".lbds-file-diff b")).toBeNull();
+
+    buttons(host)[0]?.click();
+    await expect(answer).resolves.toEqual({
+      action: "apply",
+      overwrite: [path],
+    });
+  });
+
+  it("cancels on Escape and when a close is requested", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+
+    const first = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [fileChoice()],
+    });
+    sheet(host)?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await expect(first).resolves.toEqual({ action: "cancel" });
+    expect(ui.isOpen()).toBe(false);
+
+    const second = ui.askFiles({
+      title: "Instalar Alfa",
+      blocks: [],
+      files: [fileChoice()],
+    });
+    expect(ui.requestClose()).toBe(false);
+    await expect(second).resolves.toEqual({ action: "cancel" });
+    expect(ui.isOpen()).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "msmod-lbds-plugin-store",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@la-base-de-sky/catalog-core": "1.6.0",
-    "@la-base-de-sky/catalog-schema": "1.6.0"
+    "@la-base-de-sky/catalog-core": "1.7.0",
+    "@la-base-de-sky/catalog-schema": "1.7.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

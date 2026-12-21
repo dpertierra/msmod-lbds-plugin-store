@@ -406,4 +406,16 @@ export const ES: Record<string, string> = {
     "Vas a pedir la baja de «{name}». Un moderador revisará la baja antes de retirar el archivo de El Rincón de Kecleon.",
   "You have not sent images or audio to El Rincón de Kecleon yet.":
     "Todavía no has enviado imágenes ni audio a El Rincón de Kecleon.",
+  "+{added} −{removed}": "+{added} −{removed}",
+  "Binary file: the difference cannot be shown":
+    "Archivo binario: no se puede mostrar la diferencia",
+  "Current": "Actual",
+  "Keep all": "Conservar todos",
+  "Mark all": "Marcar todos",
+  "New": "Nueva",
+  "Replace selected ({count})": "Reemplazar seleccionados ({count})",
+  "The file is too large: the difference cannot be shown.":
+    "El archivo es demasiado grande: no se puede mostrar la diferencia.",
+  "Unmark all": "Desmarcar todos",
+  "View changes": "Ver cambios",
 };

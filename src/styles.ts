@@ -657,6 +657,150 @@ export const CSS = `
   margin-top: 16px;
 }
 
+.lbds-file-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lbds-dialog ul.lbds-file-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.lbds-dialog li.lbds-file-choice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+
+.lbds-file-choice-label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.lbds-file-check {
+  margin-top: 2px;
+}
+
+.lbds-file-choice-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lbds-file-choice-reason {
+  grid-column: 2;
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.lbds-file-choice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.lbds-file-diff-summary {
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+.lbds-file-diff-toggle {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-dialog .lbds-file-diff {
+  max-height: 220px;
+  margin-top: 8px;
+  padding-top: 6px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lbds-dialog p.lbds-file-diff-line {
+  margin: 0;
+  padding: 0 4px;
+  color: inherit;
+}
+
+.lbds-dialog p.lbds-file-diff-add {
+  background: color-mix(in srgb, var(--success, #3fa45b) 16%, transparent);
+  color: var(--success, #3fa45b);
+}
+
+.lbds-dialog p.lbds-file-diff-del {
+  background: color-mix(in srgb, var(--danger, #d9534f) 16%, transparent);
+  color: var(--danger, #d9534f);
+}
+
+.lbds-dialog p.lbds-file-diff-same {
+  color: var(--text-secondary);
+}
+
+.lbds-dialog p.lbds-file-diff-note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.lbds-file-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lbds-file-preview-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-primary);
+}
+
+.lbds-file-preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.lbds-file-preview-item figcaption {
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .lbds-file-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ms-submit {
   flex: 1;
   min-height: 0;
