@@ -333,7 +333,11 @@ export function mountStoreView(
       });
       actions.append(button);
     });
-    const web = createButton(doc, tr("View on the web"), "ms-btn ghost");
+    const web = createButton(
+      doc,
+      tr("View on the web"),
+      "ms-btn ghost lbds-card-web",
+    );
     web.addEventListener("click", () => {
       void ctx.ui.openUrl(resourceUrl(resource));
     });

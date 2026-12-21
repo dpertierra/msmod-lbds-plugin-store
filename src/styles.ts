@@ -263,6 +263,11 @@ export const CSS = `
   margin-top: auto;
 }
 
+.lbds-card-actions > .lbds-card-web {
+  flex: 0 0 100%;
+  justify-content: flex-start;
+}
+
 .lbds-my-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
