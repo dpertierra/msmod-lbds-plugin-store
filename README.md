@@ -40,7 +40,7 @@ Si el proyecto abierto no es de La Base de Sky, la tienda solo lo avisa y no mue
 
 El mod escribe **solo** dentro de las carpetas del recurso o archivo que instala (`Plugins/<plugin>`, `Graphics/…`, `Audio/…`, `PBS/…`, etc.). Además guarda un registro de lo instalado en `Plugins/.instalados/`, con el nombre del recurso, la versión y la huella de cada archivo.
 
-Ese registro es lo que permite después actualizar, reparar o desinstalar sin tocar archivos ajenos. Antes de sobrescribir archivos que ya existían, el mod muestra cada archivo con su motivo, deja marcar cuáles reemplazar, ver los cambios línea a línea (en PNG, las dos imágenes lado a lado) y decidir entre reemplazar los seleccionados, conservar todos o cancelar. No modifica mapas, datos ni scripts del proyecto.
+Ese registro es lo que permite después actualizar, reparar o desinstalar sin tocar archivos ajenos. Antes de sobrescribir archivos que ya existían, el mod muestra cada archivo con su motivo, deja marcar cuáles reemplazar, ver los cambios línea a línea (en PNG, las dos imágenes lado a lado con zoom y visor a pantalla completa) y decidir entre reemplazar los seleccionados, conservar todos o cancelar. No modifica mapas, datos ni scripts del proyecto.
 
 ## Cómo compilarlo
 

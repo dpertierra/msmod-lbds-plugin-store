@@ -407,15 +407,22 @@ export const ES: Record<string, string> = {
   "You have not sent images or audio to El Rincón de Kecleon yet.":
     "Todavía no has enviado imágenes ni audio a El Rincón de Kecleon.",
   "+{added} −{removed}": "+{added} −{removed}",
+  "1x": "1x",
+  "2x": "2x",
+  "4x": "4x",
   "Binary file: the difference cannot be shown":
     "Archivo binario: no se puede mostrar la diferencia",
   "Current": "Actual",
+  "Fit": "Ajustar",
+  "Image viewer: {label}": "Visor de imágenes: {label}",
   "Keep all": "Conservar todos",
   "Mark all": "Marcar todos",
   "New": "Nueva",
+  "Open image: {label}": "Abrir imagen: {label}",
   "Replace selected ({count})": "Reemplazar seleccionados ({count})",
   "The file is too large: the difference cannot be shown.":
     "El archivo es demasiado grande: no se puede mostrar la diferencia.",
   "Unmark all": "Desmarcar todos",
   "View changes": "Ver cambios",
+  "Zoom": "Zoom",
 };

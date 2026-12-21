@@ -455,6 +455,76 @@ export const CSS = `
   font-size: 12px;
 }
 
+.lbds-file-image-viewer {
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  padding: 56px 24px;
+}
+
+.lbds-file-image-viewer figure {
+  max-width: 100%;
+}
+
+.lbds-file-viewer-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 96px);
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.lbds-file-image-viewer .lbds-file-viewer-stage img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 128px);
+  max-height: calc(100vh - 160px);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: #f2f2f2;
+  background-image: repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%);
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  cursor: default;
+}
+
+.lbds-file-image-viewer:not([data-zoom="fit"]) .lbds-file-viewer-stage img {
+  max-width: none;
+  max-height: none;
+}
+
+.lbds-image-viewer-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.lbds-image-viewer-controls .lbds-image-viewer-count {
+  position: static;
+  padding: 0;
+  background: transparent;
+  transform: none;
+}
+
+.lbds-image-viewer-controls .lbds-file-zoom .ms-btn {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+.lbds-image-viewer-controls .lbds-file-zoom .ms-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
 .lbds-detail-tags {
   display: flex;
   flex-wrap: wrap;
@@ -666,13 +736,41 @@ export const CSS = `
 
 .lbds-dialog ul.lbds-file-choice-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
-  max-height: 320px;
+  min-height: 0;
   margin: 0 0 12px;
   padding: 0;
   overflow: auto;
   list-style: none;
+}
+
+.lbds-sheet.lbds-sheet-files {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(1200px, 100%);
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog > :not(.lbds-file-choice-list) {
+  flex-shrink: 0;
+}
+
+.lbds-sheet.lbds-sheet-files .lbds-dialog-actions {
+  margin-top: 0;
 }
 
 .lbds-dialog li.lbds-file-choice {
@@ -765,6 +863,30 @@ export const CSS = `
 }
 
 .lbds-file-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lbds-file-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.lbds-file-zoom .ms-btn {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.lbds-file-zoom .ms-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
+.lbds-file-preview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -774,6 +896,7 @@ export const CSS = `
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   margin: 0;
   padding: 6px;
   border: 1px solid var(--border);
@@ -781,12 +904,29 @@ export const CSS = `
   background: var(--bg-primary);
 }
 
+.lbds-file-preview-frame {
+  max-width: 100%;
+  overflow: auto;
+}
+
 .lbds-file-preview-image {
   display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: 160px;
-  object-fit: contain;
+  height: auto;
+  margin: 0 auto;
   image-rendering: pixelated;
+  cursor: zoom-in;
+  background-color: #f2f2f2;
+  background-image: repeating-conic-gradient(#cfcfcf 0% 25%, #f2f2f2 0% 50%);
+  background-size: 16px 16px;
+}
+
+.lbds-file-preview:not([data-zoom="fit"]) .lbds-file-preview-image {
+  width: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
 }
 
 .lbds-file-preview-item figcaption {
@@ -796,7 +936,7 @@ export const CSS = `
 }
 
 @media (max-width: 420px) {
-  .lbds-file-preview {
+  .lbds-file-preview-grid {
     grid-template-columns: 1fr;
   }
 }

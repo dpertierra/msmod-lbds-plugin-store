@@ -53,6 +53,7 @@ describe("createSheetUi", () => {
     const layer = sheet(host);
     expect(ui.isOpen()).toBe(true);
     expect(layer).not.toBeNull();
+    expect(layer?.classList.contains("lbds-sheet-files")).toBe(false);
     expect(layer?.getAttribute("role")).toBe("dialog");
     expect(layer?.getAttribute("aria-modal")).toBe("true");
     const title = layer?.querySelector("h3");
@@ -226,6 +227,7 @@ describe("createSheetUi askFiles", () => {
       inputs.every((input) => input.closest("label") !== null),
     ).toBe(true);
     const layer = sheet(host);
+    expect(layer?.classList.contains("lbds-sheet-files")).toBe(true);
     expect(layer?.textContent).toContain("a.txt");
     expect(layer?.textContent).toContain("Lo instaló Beta");
     expect(layer?.textContent).toContain("+1 −1");
@@ -334,6 +336,245 @@ describe("createSheetUi askFiles", () => {
 
     buttons(host)[2]?.click();
     await expect(answer).resolves.toEqual({ action: "cancel" });
+  });
+
+  it("shares the zoom control between both PNG images", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    let counter = 0;
+    URL.createObjectURL = () => {
+      counter += 1;
+      return `blob:zoom-${counter}`;
+    };
+    URL.revokeObjectURL = () => {};
+    try {
+      const answer = ui.askFiles({
+        title: "Instalar Alfa",
+        blocks: [],
+        files: [
+          {
+            ...fileChoice({
+              path: "Graphics/x.png",
+              binary: true,
+              diff: null,
+              added: null,
+              removed: null,
+            }),
+            current: new Uint8Array([1, 2, 3]),
+            incoming: new Uint8Array([4, 5, 6]),
+          } as FileChoice,
+        ],
+      });
+
+      host
+        .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+        ?.click();
+      const preview = host.querySelector<HTMLElement>(".lbds-file-preview");
+      const images = Array.from(
+        host.querySelectorAll<HTMLImageElement>(".lbds-file-preview-image"),
+      );
+      expect(preview?.dataset.zoom).toBe("fit");
+      expect(images).toHaveLength(2);
+
+      const zoomButtons = Array.from(
+        preview?.querySelectorAll<HTMLButtonElement>(".lbds-file-zoom-button") ??
+          [],
+      );
+      expect(zoomButtons.map((button) => button.textContent)).toEqual([
+        "1x",
+        "2x",
+        "4x",
+        "Fit",
+      ]);
+      expect(
+        zoomButtons.map((button) => button.getAttribute("aria-pressed")),
+      ).toEqual(["false", "false", "false", "true"]);
+
+      for (const image of images) {
+        Object.defineProperty(image, "naturalWidth", {
+          value: 16,
+          configurable: true,
+        });
+        Object.defineProperty(image, "naturalHeight", {
+          value: 12,
+          configurable: true,
+        });
+        image.dispatchEvent(new Event("load"));
+      }
+      expect(images[0]?.style.width).toBe("");
+
+      zoomButtons[1]?.click();
+      expect(preview?.dataset.zoom).toBe("2");
+      expect(images.map((image) => image.style.width)).toEqual(
+        ["32px", "32px"],
+      );
+      expect(images.map((image) => image.style.height)).toEqual(
+        ["24px", "24px"],
+      );
+      expect(
+        zoomButtons.map((button) => button.getAttribute("aria-pressed")),
+      ).toEqual(["false", "true", "false", "false"]);
+
+      zoomButtons[2]?.click();
+      expect(preview?.dataset.zoom).toBe("4");
+      expect(images.map((image) => image.style.width)).toEqual(
+        ["64px", "64px"],
+      );
+
+      zoomButtons[0]?.click();
+      expect(images.map((image) => image.style.width)).toEqual(
+        ["16px", "16px"],
+      );
+
+      zoomButtons[3]?.click();
+      expect(preview?.dataset.zoom).toBe("fit");
+      expect(images.map((image) => image.style.width)).toEqual(["", ""]);
+      expect(images.map((image) => image.style.height)).toEqual(["", ""]);
+
+      buttons(host)[2]?.click();
+      await expect(answer).resolves.toEqual({ action: "cancel" });
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it("opens the PNG viewer, navigates, zooms and returns focus", async () => {
+    const { host } = createHost();
+    const ui = createSheetUi(host);
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    let counter = 0;
+    URL.createObjectURL = () => {
+      counter += 1;
+      return `blob:viewer-${counter}`;
+    };
+    URL.revokeObjectURL = () => {};
+    try {
+      const answer = ui.askFiles({
+        title: "Instalar Alfa",
+        blocks: [],
+        files: [
+          {
+            ...fileChoice({
+              path: "Graphics/x.png",
+              binary: true,
+              diff: null,
+              added: null,
+              removed: null,
+            }),
+            current: new Uint8Array([1, 2, 3]),
+            incoming: new Uint8Array([4, 5, 6]),
+          } as FileChoice,
+        ],
+      });
+
+      host
+        .querySelector<HTMLButtonElement>(".lbds-file-diff-toggle")
+        ?.click();
+      const previewImages = Array.from(
+        host.querySelectorAll<HTMLImageElement>(".lbds-file-preview-image"),
+      );
+
+      previewImages[0]?.click();
+      const viewer = host.querySelector<HTMLElement>(".lbds-image-viewer");
+      expect(viewer).not.toBeNull();
+      expect(viewer?.classList.contains("lbds-file-image-viewer")).toBe(true);
+      expect(viewer?.getAttribute("role")).toBe("dialog");
+      const viewerImage =
+        viewer?.querySelector<HTMLImageElement>(".lbds-file-viewer-stage img");
+      expect(viewerImage?.getAttribute("src")).toBe("blob:viewer-1");
+      expect(viewerImage?.alt).toBe("Current");
+      expect(viewer?.querySelector(".lbds-image-viewer-count")?.textContent).toBe(
+        "1 / 2",
+      );
+      const close = viewer?.querySelector<HTMLButtonElement>(
+        ".lbds-image-viewer-close",
+      );
+      expect(close?.textContent).toBe("×");
+      expect(close?.getAttribute("aria-label")).toBe("Close");
+
+      const next = viewer?.querySelector<HTMLButtonElement>(
+        ".lbds-image-viewer-next",
+      );
+      next?.click();
+      expect(viewerImage?.getAttribute("src")).toBe("blob:viewer-2");
+      expect(viewerImage?.alt).toBe("New");
+      expect(viewer?.querySelector(".lbds-image-viewer-count")?.textContent).toBe(
+        "2 / 2",
+      );
+
+      const previous = viewer?.querySelector<HTMLButtonElement>(
+        ".lbds-image-viewer-prev",
+      );
+      previous?.click();
+      expect(viewerImage?.getAttribute("src")).toBe("blob:viewer-1");
+
+      viewer?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+      expect(viewerImage?.getAttribute("src")).toBe("blob:viewer-2");
+      viewer?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+      expect(viewerImage?.getAttribute("src")).toBe("blob:viewer-1");
+
+      const viewerZoom = Array.from(
+        viewer?.querySelectorAll<HTMLButtonElement>(
+          ".lbds-file-image-viewer .lbds-file-zoom-button",
+        ) ?? [],
+      );
+      expect(viewerZoom.map((button) => button.textContent)).toEqual([
+        "1x",
+        "2x",
+        "4x",
+        "Fit",
+      ]);
+      if (viewerImage != null) {
+        Object.defineProperty(viewerImage, "naturalWidth", {
+          value: 10,
+          configurable: true,
+        });
+        Object.defineProperty(viewerImage, "naturalHeight", {
+          value: 8,
+          configurable: true,
+        });
+        viewerImage.dispatchEvent(new Event("load"));
+      }
+      viewerZoom[2]?.click();
+      expect(viewer?.dataset.zoom).toBe("4");
+      expect(viewerImage?.style.width).toBe("40px");
+      expect(viewerImage?.style.height).toBe("32px");
+      expect(viewerZoom[2]?.getAttribute("aria-pressed")).toBe("true");
+
+      viewer?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(host.querySelector(".lbds-image-viewer")).toBeNull();
+      expect(sheet(host)).not.toBeNull();
+      expect(ui.isOpen()).toBe(true);
+      expect(document.activeElement).toBe(previewImages[0]);
+
+      previewImages[1]?.click();
+      const secondViewer = host.querySelector<HTMLElement>(".lbds-image-viewer");
+      expect(secondViewer).not.toBeNull();
+      expect(
+        secondViewer?.querySelector(".lbds-image-viewer-count")?.textContent,
+      ).toBe("2 / 2");
+      secondViewer
+        ?.querySelector<HTMLButtonElement>(".lbds-image-viewer-close")
+        ?.click();
+      expect(host.querySelector(".lbds-image-viewer")).toBeNull();
+      expect(document.activeElement).toBe(previewImages[1]);
+
+      buttons(host)[2]?.click();
+      await expect(answer).resolves.toEqual({ action: "cancel" });
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
   });
 
   it("explains that a binary file cannot be compared", async () => {

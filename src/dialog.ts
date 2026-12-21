@@ -166,6 +166,92 @@ type PreviewChoice = FileChoice & {
   incoming?: Uint8Array;
 };
 
+type ZoomMode = "fit" | 1 | 2 | 4;
+
+interface ZoomControls {
+  element: HTMLElement;
+  set(mode: ZoomMode): void;
+}
+
+function applyImageZoom(image: HTMLImageElement, mode: ZoomMode): void {
+  if (mode === "fit") {
+    image.style.removeProperty("width");
+    image.style.removeProperty("height");
+    return;
+  }
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  if (width > 0 && height > 0) {
+    image.style.width = `${width * mode}px`;
+    image.style.height = `${height * mode}px`;
+  } else {
+    image.style.removeProperty("width");
+    image.style.removeProperty("height");
+  }
+}
+
+function createZoomControls(
+  doc: Document,
+  mode: ZoomMode,
+  onChange: (mode: ZoomMode) => void,
+): ZoomControls {
+  const group = doc.createElement("div");
+  group.className = "lbds-file-zoom";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", tr("Zoom"));
+  const modes: Array<{ mode: ZoomMode; label: string }> = [
+    { mode: 1, label: tr("1x") },
+    { mode: 2, label: tr("2x") },
+    { mode: 4, label: tr("4x") },
+    { mode: "fit", label: tr("Fit") },
+  ];
+  const entries: Array<{ mode: ZoomMode; button: HTMLButtonElement }> = [];
+  function set(next: ZoomMode): void {
+    for (const entry of entries) {
+      entry.button.setAttribute("aria-pressed", String(entry.mode === next));
+    }
+  }
+  for (const config of modes) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "ms-btn lbds-file-zoom-button";
+    button.dataset.zoom = String(config.mode);
+    button.textContent = config.label;
+    button.addEventListener("click", () => {
+      set(config.mode);
+      onChange(config.mode);
+    });
+    entries.push({ mode: config.mode, button });
+    group.append(button);
+  }
+  set(mode);
+  return { element: group, set };
+}
+
+function chevronIcon(
+  doc: Document,
+  direction: "left" | "right",
+): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(namespace, "path");
+  path.setAttribute(
+    "d",
+    direction === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7",
+  );
+  svg.append(path);
+  return svg;
+}
+
 function previewBytes(file: FileChoice): PreviewImages | null {
   const preview = file as PreviewChoice;
   if (
@@ -204,6 +290,9 @@ export function createSheetUi(
   let previousFocus: HTMLElement | null = null;
   let titleId = "";
   let fileDiffSequence = 0;
+  let viewer: HTMLElement | null = null;
+  let viewerKeyHandler: ((event: KeyboardEvent) => void) | null = null;
+  let viewerReturnFocus: HTMLElement | null = null;
 
   function isOpen(): boolean {
     return sheet !== null;
@@ -231,7 +320,223 @@ export function createSheetUi(
     return url;
   }
 
+  function removeViewerKeyHandler(): void {
+    if (viewerKeyHandler !== null) {
+      host.ownerDocument.removeEventListener("keydown", viewerKeyHandler, true);
+      viewerKeyHandler = null;
+    }
+  }
+
+  function closeViewer(restoreFocus = true): void {
+    const layer = viewer;
+    viewer = null;
+    removeViewerKeyHandler();
+    layer?.remove();
+    const focus = viewerReturnFocus;
+    viewerReturnFocus = null;
+    if (restoreFocus && focus !== null && focus.isConnected) {
+      focus.focus();
+    }
+  }
+
+  function openViewer(
+    slides: Array<{ src: string; label: string }>,
+    start: number,
+    returnFocus: HTMLElement | null,
+  ): void {
+    if (sheet === null) {
+      return;
+    }
+    const doc = sheet.ownerDocument;
+    closeViewer(false);
+
+    const layer = doc.createElement("div");
+    layer.className = "lbds-image-viewer lbds-file-image-viewer";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.dataset.zoom = "fit";
+
+    const figure = doc.createElement("figure");
+    const stage = doc.createElement("div");
+    stage.className = "lbds-file-viewer-stage";
+    const image = doc.createElement("img");
+    image.className = "lbds-image-viewer-image";
+    stage.append(image);
+    figure.append(stage);
+
+    const closeButton = doc.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "lbds-image-viewer-close";
+    closeButton.setAttribute("aria-label", tr("Close"));
+    closeButton.textContent = "×";
+    closeButton.addEventListener("click", () => {
+      closeViewer(true);
+    });
+
+    let index = start;
+    let zoom: ZoomMode = "fit";
+    const zoomControls = createZoomControls(doc, zoom, (next) => {
+      zoom = next;
+      layer.dataset.zoom = String(next);
+      applyImageZoom(image, next);
+    });
+
+    const counter = doc.createElement("span");
+    counter.className = "lbds-image-viewer-count";
+    const update = (): void => {
+      const slide = slides[index] ?? slides[0];
+      if (slide === undefined) {
+        return;
+      }
+      image.src = slide.src;
+      image.alt = slide.label;
+      layer.setAttribute(
+        "aria-label",
+        tr("Image viewer: {label}", { label: slide.label }),
+      );
+      counter.textContent = `${index + 1} / ${slides.length}`;
+      applyImageZoom(image, zoom);
+    };
+    const go = (delta: number): void => {
+      if (slides.length < 2) {
+        return;
+      }
+      index = (index + delta + slides.length) % slides.length;
+      update();
+    };
+
+    image.addEventListener("load", () => {
+      applyImageZoom(image, zoom);
+    });
+
+    if (slides.length > 1) {
+      const previous = doc.createElement("button");
+      previous.type = "button";
+      previous.className = "lbds-image-viewer-nav lbds-image-viewer-prev";
+      previous.setAttribute("aria-label", tr("Previous image"));
+      previous.title = tr("Previous image");
+      previous.append(chevronIcon(doc, "left"));
+      previous.addEventListener("click", (event) => {
+        event.stopPropagation();
+        go(-1);
+      });
+      const next = doc.createElement("button");
+      next.type = "button";
+      next.className = "lbds-image-viewer-nav lbds-image-viewer-next";
+      next.setAttribute("aria-label", tr("Next image"));
+      next.title = tr("Next image");
+      next.append(chevronIcon(doc, "right"));
+      next.addEventListener("click", (event) => {
+        event.stopPropagation();
+        go(1);
+      });
+      figure.append(closeButton, previous, next);
+    } else {
+      figure.append(closeButton);
+    }
+
+    const controls = doc.createElement("div");
+    controls.className = "lbds-image-viewer-controls";
+    controls.append(zoomControls.element, counter);
+    layer.append(figure, controls);
+
+    layer.addEventListener("click", (event) => {
+      if (event.target === layer) {
+        closeViewer(true);
+      }
+    });
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (viewer === null || !viewer.isConnected) {
+        removeViewerKeyHandler();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeViewer(true);
+        return;
+      }
+      if (
+        slides.length > 1 &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        go(event.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+    doc.addEventListener("keydown", onKeyDown, true);
+    viewerKeyHandler = onKeyDown;
+    viewer = layer;
+    viewerReturnFocus = returnFocus;
+    update();
+    sheet.append(layer);
+    closeButton.focus();
+  }
+
+  function appendPngPreview(
+    doc: Document,
+    container: HTMLElement,
+    slides: Array<{ src: string; label: string }>,
+  ): void {
+    const preview = doc.createElement("div");
+    preview.className = "lbds-file-preview";
+    preview.dataset.zoom = "fit";
+
+    const images: HTMLImageElement[] = [];
+    let zoom: ZoomMode = "fit";
+    const controls = createZoomControls(doc, zoom, (next) => {
+      zoom = next;
+      preview.dataset.zoom = String(next);
+      for (const image of images) {
+        applyImageZoom(image, next);
+      }
+    });
+    preview.append(controls.element);
+
+    const grid = doc.createElement("div");
+    grid.className = "lbds-file-preview-grid";
+    slides.forEach((slide, index) => {
+      const figure = doc.createElement("figure");
+      figure.className = "lbds-file-preview-item";
+      const frame = doc.createElement("div");
+      frame.className = "lbds-file-preview-frame";
+      const image = doc.createElement("img");
+      image.className = "lbds-file-preview-image";
+      image.alt = slide.label;
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.setAttribute(
+        "aria-label",
+        tr("Open image: {label}", { label: slide.label }),
+      );
+      const open = (): void => {
+        openViewer(slides, index, image);
+      };
+      image.addEventListener("click", open);
+      image.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          open();
+        }
+      });
+      image.addEventListener("load", () => {
+        applyImageZoom(image, zoom);
+      });
+      image.src = slide.src;
+      images.push(image);
+      frame.append(image);
+      const caption = doc.createElement("figcaption");
+      caption.textContent = slide.label;
+      figure.append(frame, caption);
+      grid.append(figure);
+    });
+    preview.append(grid);
+    container.append(preview);
+  }
+
   function closeSheet(): void {
+    closeViewer(false);
     const current = sheet;
     sheet = null;
     titleElement = null;
@@ -274,6 +579,7 @@ export function createSheetUi(
     const resolve = pendingFiles;
     pendingFiles = null;
     filesView = null;
+    closeViewer(false);
     revokeObjectUrls();
     if (resolve !== null) {
       resolve(answer);
@@ -296,6 +602,7 @@ export function createSheetUi(
     }
     const doc = sheet.ownerDocument;
     ensureStyles(doc);
+    sheet.classList.remove("lbds-sheet-files");
 
     const wrapper = doc.createElement("div");
     wrapper.className = "lbds-dialog";
@@ -365,25 +672,11 @@ export function createSheetUi(
               incoming: createObjectUrl(doc, preview.incoming),
             };
       if (urls !== null && urls.current !== null && urls.incoming !== null) {
-        const images = doc.createElement("div");
-        images.className = "lbds-file-preview";
-        const entries: Array<[string, string]> = [
-          [tr("Current"), urls.current],
-          [tr("New"), urls.incoming],
+        const slides = [
+          { src: urls.current, label: tr("Current") },
+          { src: urls.incoming, label: tr("New") },
         ];
-        for (const [caption, url] of entries) {
-          const figure = doc.createElement("figure");
-          figure.className = "lbds-file-preview-item";
-          const image = doc.createElement("img");
-          image.className = "lbds-file-preview-image";
-          image.alt = caption;
-          image.src = url;
-          const label = doc.createElement("figcaption");
-          label.textContent = caption;
-          figure.append(image, label);
-          images.append(figure);
-        }
-        container.append(images);
+        appendPngPreview(doc, container, slides);
         return;
       }
       const note = doc.createElement("p");
@@ -416,6 +709,7 @@ export function createSheetUi(
     }
     const doc = sheet.ownerDocument;
     ensureStyles(doc);
+    sheet.classList.add("lbds-sheet-files");
 
     const wrapper = doc.createElement("div");
     wrapper.className = "lbds-dialog";
@@ -599,6 +893,9 @@ export function createSheetUi(
 
     const layer = doc.createElement("div");
     layer.className = "lbds-sheet";
+    if (filesView !== null) {
+      layer.classList.add("lbds-sheet-files");
+    }
     layer.setAttribute("role", "dialog");
     layer.setAttribute("aria-modal", "true");
     layer.setAttribute("aria-labelledby", titleId);
