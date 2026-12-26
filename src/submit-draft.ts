@@ -11,6 +11,7 @@ export interface SubmitDraftFields {
   website: string;
   url: string;
   instructions: string;
+  ai?: string;
 }
 
 export interface SubmitDraft {
@@ -28,7 +29,7 @@ const TYPES: ReadonlySet<string> = new Set([
   "external",
 ]);
 
-const FIELD_KEYS: ReadonlyArray<keyof SubmitDraftFields> = [
+const FIELD_KEYS: ReadonlyArray<Exclude<keyof SubmitDraftFields, "ai">> = [
   "name",
   "description",
   "tags",
@@ -88,6 +89,13 @@ export function parseSubmitDraft(value: unknown): SubmitDraft | null {
     }
     fields[key] = fieldValue;
   }
+  const ai = rawFields["ai"];
+  if (ai !== undefined) {
+    if (typeof ai !== "string") {
+      return null;
+    }
+    fields.ai = ai;
+  }
   return { version: 1, savedAt, type, mediaVersion, fields };
 }
 
@@ -102,6 +110,9 @@ export function isSubmitDraftEmpty(
     if (draft.fields[key].trim() !== "") {
       return false;
     }
+  }
+  if (draft.fields.ai !== undefined) {
+    return false;
   }
   return true;
 }
@@ -120,6 +131,7 @@ export interface AssetDraftFields {
   license: string;
   dest: string;
   filename: string;
+  ai?: string;
 }
 
 export interface AssetDraft {
@@ -139,7 +151,7 @@ export const EMPTY_ASSET_DRAFT_FIELDS: AssetDraftFields = {
   filename: "",
 };
 
-const ASSET_FIELD_KEYS: readonly (keyof AssetDraftFields)[] = [
+const ASSET_FIELD_KEYS: readonly Exclude<keyof AssetDraftFields, "ai">[] = [
   "name",
   "description",
   "tags",
@@ -194,6 +206,13 @@ function parseAssetDraftRecord(value: unknown): AssetDraft | null {
       return null;
     }
     fields[key] = fieldValue;
+  }
+  const ai = source["ai"];
+  if (ai !== undefined) {
+    if (typeof ai !== "string") {
+      return null;
+    }
+    fields.ai = ai;
   }
   return { version: 1, savedAt, kind, fields };
 }
@@ -255,6 +274,9 @@ export function isAssetDraftEmpty(
     if (values[key].trim() !== "") {
       return false;
     }
+  }
+  if (values.ai !== undefined) {
+    return false;
   }
   return true;
 }

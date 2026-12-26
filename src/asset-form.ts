@@ -3,9 +3,16 @@ import {
   checkAssetFile,
   detectAssetFormat,
   validateAssetEditable,
+  type AiPart,
   type Asset,
   type AssetKind,
 } from "@la-base-de-sky/catalog-schema";
+
+import {
+  aiFieldError,
+  orderAiParts,
+  toAiParts,
+} from "./ai.js";
 
 export const IMAGE_DEST_SUGGESTIONS: readonly string[] = [
   "Graphics/Tilesets",
@@ -84,6 +91,8 @@ export interface AssetFormInput {
   tags: string;
   credits: string;
   license: string;
+  ai?: AiPart[];
+  aiDeclared?: boolean;
   dest: string;
   filename: string;
 }
@@ -99,8 +108,9 @@ export function assetToFormInput(
     | "license"
     | "dest"
     | "filename"
-  >,
+  > & { ai?: readonly AiPart[] },
 ): AssetFormInput {
+  const ai = toAiParts(asset.ai);
   return {
     kind: asset.kind,
     name: asset.name,
@@ -108,6 +118,8 @@ export function assetToFormInput(
     tags: asset.tags.join(", "),
     credits: asset.credits.join("\n"),
     license: asset.license,
+    ai,
+    aiDeclared: ai.length > 0,
     dest: asset.dest,
     filename: asset.filename,
   };
@@ -120,10 +132,21 @@ export function buildAssetEditable(input: AssetFormInput): {
   tags: string[];
   credits: string[];
   license: string;
+  ai?: AiPart[];
   dest: string;
   filename: string;
 } {
-  return {
+  const editable: {
+    kind: AssetKind | "";
+    name: string;
+    description: string;
+    tags: string[];
+    credits: string[];
+    license: string;
+    ai?: AiPart[];
+    dest: string;
+    filename: string;
+  } = {
     kind: input.kind,
     name: input.name.trim(),
     description: input.description.trim(),
@@ -133,6 +156,12 @@ export function buildAssetEditable(input: AssetFormInput): {
     dest: input.dest.trim(),
     filename: input.filename.trim(),
   };
+  const ai =
+    input.aiDeclared === false ? [] : orderAiParts(input.ai ?? []);
+  if (ai.length > 0) {
+    editable.ai = ai;
+  }
+  return editable;
 }
 
 export function assetFormCatalog(input: AssetFormInput): Record<string, unknown> {
@@ -194,6 +223,15 @@ export function validateAssetForm(
 ): Record<string, string> {
   const result = validateAssetEditable(buildAssetEditable(input));
   const errors = result.ok ? {} : mapEditableErrors(result.errors);
+  if (input.aiDeclared === true) {
+    const aiError = aiFieldError({
+      declared: true,
+      parts: orderAiParts(input.ai ?? []),
+    });
+    if (aiError !== null) {
+      errors["ai"] = aiError;
+    }
+  }
   if (
     errors["filename"] === undefined &&
     options.currentFilename !== undefined

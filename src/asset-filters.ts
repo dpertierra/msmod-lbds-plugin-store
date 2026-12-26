@@ -6,6 +6,8 @@ export interface AssetFilterOptions {
   query: string;
   /** Exact tag to keep, or null/"" for every tag. */
   tag: string | null;
+  /** Hide assets that declare any AI-made part. */
+  hideAi?: boolean;
 }
 
 export function assetSearchText(
@@ -48,6 +50,7 @@ export function filterAssets(
 ): Asset[] {
   const tag = options.tag ?? "";
   return assets
+    .filter((asset) => !(options.hideAi === true && (asset.ai?.length ?? 0) > 0))
     .filter((asset) => tag === "" || asset.tags.includes(tag))
     .filter((asset) => matchesQuery(assetSearchText(asset), options.query))
     .sort(compareByRecent);

@@ -15,6 +15,7 @@ import type {
 import {
   TAG_PATTERN,
   detectAssetFormat,
+  type AiPart,
   type AssetKind,
 } from "@la-base-de-sky/catalog-schema";
 
@@ -25,6 +26,14 @@ import type {
   LoginMode,
   LoginState,
 } from "./account.js";
+import {
+  aiFieldError,
+  aiSelectionDraft,
+  restoreAiSelection,
+  selectedAiParts,
+  type AiSelection,
+} from "./ai.js";
+import { createAiFieldElement } from "./ai-field.js";
 import { apiRequest } from "./api.js";
 import {
   assetFormCatalog,
@@ -72,6 +81,15 @@ import {
 } from "./submit-draft.js";
 import type { AssetDraft, SubmitDraft } from "./submit-draft.js";
 import type { ModContext } from "./vendor/mod-api.js";
+import {
+  arrangePluginZip,
+  knownFoldersForResource,
+  needsMetaMessage,
+  selectZipBytes,
+  usesFormMeta,
+  zipArrangeNotices,
+  type ArrangeResult,
+} from "./zip-arrange.js";
 
 const MAX_SCREENSHOTS = 8;
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
@@ -82,6 +100,8 @@ const SCREENSHOT_TYPES = new Set([
   "image/webp",
 ]);
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
+const GUIDE_URL =
+  "https://wiki.labasedesky.es/pages/publicar-plugins.html#maker-studio";
 
 type Mode = "new" | "version";
 type ZipSource = "project" | "file";
@@ -327,9 +347,11 @@ export function mountSubmitView(
     instructions: "",
   };
 
+  let aiSelection: AiSelection = { declared: false, parts: [] };
   let includes: string[] = [];
   let zipFile: File | null = null;
   let zipBytes: Uint8Array | null = null;
+  let zipArrangement: ArrangeResult | null = null;
   let screenshots: ScreenshotItem[] = [];
 
   const assetFields = {
@@ -345,6 +367,7 @@ export function mountSubmitView(
   let assetBytes: Uint8Array | null = null;
   let assetKind: AssetKind | "" = "";
   let assetPreviewUrl: string | null = null;
+  let assetAiSelection: AiSelection = { declared: false, parts: [] };
   let assetFilenameAuto = true;
   let assetDestAuto = true;
   let assetSending = false;
@@ -376,6 +399,7 @@ export function mountSubmitView(
   let summaryMessages: string[] = [];
   let zipErrors: string[] = [];
   let zipWarnings: string[] = [];
+  let zipNotices: string[] = [];
   let zipNotice: string | null = null;
 
   let renderedRoot: HTMLElement | null = null;
@@ -394,8 +418,67 @@ export function mountSubmitView(
   function clearZipResult(): void {
     zipErrors = [];
     zipWarnings = [];
+    zipNotices = [];
     zipNotice = null;
     zipBytes = null;
+    zipArrangement = null;
+  }
+
+  function paintZipNotices(): void {
+    const box = renderedRoot?.querySelector<HTMLElement>("#ms-zip-notices");
+    if (box === undefined || box === null) {
+      return;
+    }
+    const owner = box.ownerDocument;
+    box.replaceChildren();
+    for (const message of zipNotices) {
+      box.append(paragraph(owner, message, "ms-help ms-zip-notice"));
+    }
+    box.hidden = zipNotices.length === 0;
+  }
+
+  function updateManualPluginArrangement(): void {
+    if (
+      currentSource() !== "file" ||
+      zipFile === null ||
+      zipBytes === null ||
+      zipBytes.length > MAX_ZIP_BYTES
+    ) {
+      zipArrangement = null;
+      zipNotices = [];
+      paintZipNotices();
+      return;
+    }
+    if (mode === "new" && type === "plugin") {
+      zipArrangement = arrangePluginZip(zipBytes, {
+        meta: {
+          name: fields.name,
+          version: version.trim(),
+          credits: parseCredits(fields.credits),
+        },
+      });
+      zipNotices = zipArrangeNotices(zipArrangement);
+      paintZipNotices();
+      return;
+    }
+    const resource = mode === "version" ? currentResource() : null;
+    if (resource !== null && resource.type === "plugin") {
+      zipArrangement = arrangePluginZip(zipBytes, {
+        knownFolders: knownFoldersForResource(
+          store.snapshot.catalog,
+          resource.id,
+        ),
+      });
+      zipNotices =
+        zipArrangement.status === "arranged"
+          ? zipArrangeNotices(zipArrangement)
+          : [];
+      paintZipNotices();
+      return;
+    }
+    zipArrangement = null;
+    zipNotices = [];
+    paintZipNotices();
   }
 
   function cancelDraftTimer(): void {
@@ -406,12 +489,17 @@ export function mountSubmitView(
   }
 
   function currentDraft(): SubmitDraft {
+    const draftFields = { ...fields };
+    const ai = aiSelectionDraft(aiSelection);
+    if (ai !== undefined) {
+      (draftFields as typeof fields & { ai?: string }).ai = ai;
+    }
     return {
       version: 1,
       savedAt: new Date().toISOString(),
       type,
       mediaVersion: version,
-      fields: { ...fields },
+      fields: draftFields,
     };
   }
 
@@ -454,6 +542,9 @@ export function mountSubmitView(
       if (value !== "") {
         return false;
       }
+    }
+    if (aiSelectionDraft(aiSelection) !== undefined) {
+      return false;
     }
     return type === "plugin" && version === "1.0";
   }
@@ -510,6 +601,7 @@ export function mountSubmitView(
         fields.website = draft.fields.website;
         fields.url = draft.fields.url;
         fields.instructions = draft.fields.instructions;
+        aiSelection = restoreAiSelection(draft.fields.ai);
         type = draft.type;
         version = draft.mediaVersion;
         draftRestored = true;
@@ -546,6 +638,7 @@ export function mountSubmitView(
     fields.website = "";
     fields.url = "";
     fields.instructions = "";
+    aiSelection = { declared: false, parts: [] };
     defaultCredits = null;
     applyDefaultCredits();
     type = "plugin";
@@ -579,11 +672,19 @@ export function mountSubmitView(
         return false;
       }
     }
+    if (aiSelectionDraft(assetAiSelection) !== undefined) {
+      return false;
+    }
     return assetKind === "";
   }
 
   function currentAssetDraft(): AssetDraft {
-    return createAssetDraft(assetKind, { ...assetFields });
+    const draftFields = { ...assetFields };
+    const ai = aiSelectionDraft(assetAiSelection);
+    if (ai !== undefined) {
+      (draftFields as typeof assetFields & { ai?: string }).ai = ai;
+    }
+    return createAssetDraft(assetKind, draftFields);
   }
 
   function writeAssetDraft(): void {
@@ -651,6 +752,7 @@ export function mountSubmitView(
         assetFields.license = draft.fields.license;
         assetFields.dest = draft.fields.dest;
         assetFields.filename = draft.fields.filename;
+        assetAiSelection = restoreAiSelection(draft.fields.ai);
         assetKind = draft.kind;
         assetFilenameAuto = draft.fields.filename.trim() === "";
         assetDestAuto = draft.fields.dest.trim() === "";
@@ -677,6 +779,7 @@ export function mountSubmitView(
     assetFields.license = "";
     assetFields.dest = "";
     assetFields.filename = "";
+    assetAiSelection = { declared: false, parts: [] };
     assetFile = null;
     assetBytes = null;
     assetKind = "";
@@ -924,6 +1027,7 @@ export function mountSubmitView(
       tags: read("tags"),
       credits: read("credits"),
       license: read("license"),
+      ai: selectedAiParts(aiSelection),
       website: read("website"),
       url: read("url"),
       instructions: read("instructions"),
@@ -944,6 +1048,12 @@ export function mountSubmitView(
       fields[field] = control.value;
       if (field === "credits" && control.value !== defaultCredits) {
         defaultCredits = null;
+      }
+      if (
+        (field === "name" || field === "credits") &&
+        usesFormMeta(zipArrangement)
+      ) {
+        updateManualPluginArrangement();
       }
       dirty = true;
       scheduleDraftSave();
@@ -1232,6 +1342,23 @@ export function mountSubmitView(
         dirty = true;
         clearZipResult();
         render();
+        const selected = zipFile;
+        if (selected !== null) {
+          void (async () => {
+            let bytes: Uint8Array | null = null;
+            try {
+              bytes = new Uint8Array(await selected.arrayBuffer());
+            } catch {
+              bytes = null;
+            }
+            if (disposed || zipFile !== selected) {
+              return;
+            }
+            zipBytes = bytes;
+            updateManualPluginArrangement();
+            render();
+          })();
+        }
       });
       container.append(setting(doc, tr("ZIP"), file));
       if (zipFile !== null) {
@@ -1249,6 +1376,16 @@ export function mountSubmitView(
     notice.id = "ms-zip-notice";
     notice.hidden = zipNotice === null || zipNotice === "";
     container.append(notice);
+
+    const notices = doc.createElement("div");
+    notices.className = "ms-zip-notices";
+    notices.id = "ms-zip-notices";
+    notices.hidden = zipNotices.length === 0;
+    for (const message of zipNotices) {
+      const item = paragraph(doc, message, "ms-help ms-zip-notice");
+      notices.append(item);
+    }
+    container.append(notices);
 
     if (zipErrors.length > 0) {
       const list = doc.createElement("ul");
@@ -1276,13 +1413,20 @@ export function mountSubmitView(
 
   function renderVersionField(doc: Document, container: HTMLElement): void {
     if (type === "plugin") {
-      return;
+      const showForManualZip =
+        mode === "new" &&
+        currentSource() === "file" &&
+        usesFormMeta(zipArrangement);
+      if (!showForManualZip) {
+        return;
+      }
     }
     const control = input(doc, "ms-version", "version", version);
     control.inputMode = "decimal";
     describe(control, "ms-version-error");
     const change = (): void => {
       version = control.value;
+      updateManualPluginArrangement();
       dirty = true;
       scheduleDraftSave();
       refreshPreview();
@@ -1762,6 +1906,29 @@ export function mountSubmitView(
     }
     licenseField.append(options);
     data.append(licenseField);
+
+    data.append(
+      createAiFieldElement(doc, {
+        idPrefix: "ms",
+        selection: aiSelection,
+        error: fieldErrors["ai"] ?? null,
+        onChange(next) {
+          aiSelection = next;
+          dirty = true;
+          scheduleDraftSave();
+          if (fieldErrors["ai"] !== undefined) {
+            delete fieldErrors["ai"];
+            const error = renderedRoot?.querySelector<HTMLElement>(
+              '[data-error-for="ai"]',
+            );
+            if (error !== undefined && error !== null) {
+              error.textContent = "";
+              error.hidden = true;
+            }
+          }
+        },
+      }),
+    );
 
     const website = textControl(doc, "ms-website", "website");
     if (website instanceof HTMLInputElement) {
@@ -2450,6 +2617,8 @@ export function mountSubmitView(
       tags: read("tags"),
       credits: read("credits"),
       license: read("license"),
+      ai: assetAiSelection.declared ? assetAiSelection.parts : [],
+      aiDeclared: assetAiSelection.declared,
       dest: read("dest"),
       filename: read("filename"),
     };
@@ -2736,6 +2905,7 @@ export function mountSubmitView(
       "tags",
       "credits",
       "license",
+      "ai",
       "dest",
       "filename",
       "file",
@@ -3250,6 +3420,26 @@ export function mountSubmitView(
     licenseField.append(licenseOptions);
     dataSection.append(licenseField);
 
+    dataSection.append(
+      createAiFieldElement(doc, {
+        idPrefix: "asset",
+        selection: assetAiSelection,
+        error: assetFieldErrors["ai"] ?? null,
+        onChange(next) {
+          assetAiSelection = next;
+          delete assetFieldErrors["ai"];
+          const error = renderedRoot?.querySelector<HTMLElement>(
+            '#ms-asset-form [data-error-for="ai"]',
+          );
+          if (error !== undefined && error !== null) {
+            error.textContent = "";
+            error.hidden = true;
+          }
+          scheduleAssetDraftSave();
+        },
+      }),
+    );
+
     const dest = assetTextControl(doc, "asset-dest", "dest");
     dest.setAttribute("list", "asset-dest-options");
     describe(dest, "ms-asset-dest-help", "asset-dest-error");
@@ -3359,6 +3549,17 @@ export function mountSubmitView(
     }
     renderKindSelector(doc, root);
 
+    if (submitKind === "resource") {
+      const guide = paragraph(doc, "", "ms-help ms-submit-guide");
+      const guideLink = doc.createElement("a");
+      guideLink.href = GUIDE_URL;
+      guideLink.target = "_blank";
+      guideLink.rel = "noopener noreferrer";
+      guideLink.textContent = tr("Guide to publish");
+      guide.append(guideLink);
+      root.append(guide);
+    }
+
     if (submitKind === "asset") {
       if (sessions.current() === null) {
         renderAssetLogin(doc, root);
@@ -3443,6 +3644,7 @@ export function mountSubmitView(
     ok: true;
     bytes: Uint8Array;
     name: string;
+    fromFile: boolean;
   }
 
   interface ZipFailure {
@@ -3464,7 +3666,12 @@ export function mountSubmitView(
       if (zipBytes === null) {
         zipBytes = new Uint8Array(await zipFile.arrayBuffer());
       }
-      return { ok: true, bytes: zipBytes, name: zipFile.name };
+      return {
+        ok: true,
+        bytes: zipBytes,
+        name: zipFile.name,
+        fromFile: true,
+      };
     }
 
     if (includes.length === 0) {
@@ -3489,6 +3696,7 @@ export function mountSubmitView(
       ok: true,
       bytes: built.zip,
       name: `${slugName(baseName)}.zip`,
+      fromFile: false,
     };
   }
 
@@ -3507,7 +3715,9 @@ export function mountSubmitView(
     summaryMessages = [];
     zipErrors = [];
     zipWarnings = [];
+    zipNotices = [];
     zipNotice = null;
+    zipArrangement = null;
 
     const payload = submissionPayload(input);
     // The published schema does not know `instructions` yet; validate it
@@ -3547,6 +3757,42 @@ export function mountSubmitView(
         "Upload at least one screenshot: the first one will be the cover.",
       );
     }
+    const aiError = aiFieldError(aiSelection);
+    if (aiError !== null) {
+      fieldErrors["ai"] = aiError;
+    }
+
+    let pendingZip: ResolvedZip | null = null;
+    if (
+      input.type === "plugin" &&
+      currentSource() === "file" &&
+      zipFile !== null
+    ) {
+      const resolved = await resolveZip("", null);
+      if (resolved.ok) {
+        pendingZip = resolved;
+        if (resolved.bytes.length <= MAX_ZIP_BYTES) {
+          zipArrangement = arrangePluginZip(resolved.bytes, {
+            meta: {
+              name: input.name,
+              version: version.trim(),
+              credits: parseCredits(input.credits),
+            },
+          });
+          zipNotices = zipArrangeNotices(zipArrangement);
+          if (zipArrangement.status === "needs-meta") {
+            const message = needsMetaMessage();
+            zipErrors = [message];
+            if (fieldErrors["zip"] === undefined) {
+              fieldErrors["zip"] = message;
+            }
+          }
+        }
+      } else if (fieldErrors["zip"] === undefined) {
+        fieldErrors["zip"] = resolved.message;
+        zipErrors = [resolved.message];
+      }
+    }
 
     if (Object.keys(fieldErrors).length > 0) {
       render();
@@ -3560,7 +3806,7 @@ export function mountSubmitView(
     }
 
     if (input.type !== "external") {
-      const zip = await resolveZip("", null);
+      const zip = pendingZip ?? (await resolveZip("", null));
       if (!zip.ok) {
         zipFieldError(zip.message);
         render();
@@ -3573,7 +3819,11 @@ export function mountSubmitView(
         return;
       }
 
-      const check = await checkZip(zip.bytes, zip.name, input.type, {
+      const chosen = selectZipBytes(zipArrangement, zip.bytes);
+      if (zipArrangement?.status === "arranged") {
+        zipNotices = zipArrangeNotices(zipArrangement);
+      }
+      const check = await checkZip(chosen.bytes, zip.name, input.type, {
         tag: null,
         catalog: store.snapshot.catalog,
         resourceId: null,
@@ -3588,7 +3838,7 @@ export function mountSubmitView(
 
       data.set(
         "zip",
-        new File([zip.bytes as unknown as BlobPart], zip.name, {
+        new File([chosen.bytes as unknown as BlobPart], zip.name, {
           type: "application/zip",
         }),
       );
@@ -3674,7 +3924,9 @@ export function mountSubmitView(
     summaryMessages = [];
     zipErrors = [];
     zipWarnings = [];
+    zipNotices = [];
     zipNotice = null;
+    zipArrangement = null;
 
     const versionValue = version.trim();
     if (resource.type !== "plugin") {
@@ -3708,7 +3960,24 @@ export function mountSubmitView(
       return;
     }
 
-    const check = await checkZip(zip.bytes, zip.name, resource.type, {
+    if (
+      resource.type === "plugin" &&
+      zip.fromFile &&
+      zip.bytes.length <= MAX_ZIP_BYTES
+    ) {
+      zipArrangement = arrangePluginZip(zip.bytes, {
+        knownFolders: knownFoldersForResource(
+          store.snapshot.catalog,
+          resource.id,
+        ),
+      });
+      if (zipArrangement.status === "arranged") {
+        zipNotices = zipArrangeNotices(zipArrangement);
+      }
+    }
+
+    const chosen = selectZipBytes(zipArrangement, zip.bytes);
+    const check = await checkZip(chosen.bytes, zip.name, resource.type, {
       tag: resource.type === "plugin" ? null : versionValue,
       catalog: store.snapshot.catalog,
       resourceId: resource.id,
@@ -3754,7 +4023,7 @@ export function mountSubmitView(
     const data = new FormData();
     data.set(
       "zip",
-      new File([zip.bytes as unknown as BlobPart], zip.name, {
+      new File([chosen.bytes as unknown as BlobPart], zip.name, {
         type: "application/zip",
       }),
     );
@@ -3827,6 +4096,7 @@ export function mountSubmitView(
       "website",
       "url",
       "instructions",
+      "ai",
       "version",
       "zip",
       "screenshots",
@@ -3871,7 +4141,8 @@ export function mountSubmitView(
     if (
       assetFile !== null ||
       assetKind !== "" ||
-      assetDraftRestored
+      assetDraftRestored ||
+      assetAiSelection.declared
     ) {
       return true;
     }
@@ -3899,6 +4170,7 @@ export function mountSubmitView(
       includes.length > 0 ||
       zipFile !== null ||
       screenshots.length > 0 ||
+      aiSelection.declared ||
       mode !== "new" ||
       resourceId !== ""
     );

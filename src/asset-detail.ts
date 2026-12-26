@@ -1,5 +1,6 @@
 import type { Asset, AssetKind } from "@la-base-de-sky/catalog-schema";
 
+import { aiBadgeLabel, aiNote, hasAi } from "./ai.js";
 import {
   assetInstallView,
   findAssetRecord,
@@ -261,6 +262,13 @@ export function createAssetDetail(
   title.textContent = asset.name;
   container.append(title);
 
+  if (hasAi(asset)) {
+    const aiBadge = doc.createElement("span");
+    aiBadge.className = "ms-badge lbds-detail-ai-badge ai-badge";
+    aiBadge.textContent = aiBadgeLabel();
+    container.append(aiBadge);
+  }
+
   const meta = doc.createElement("p");
   meta.className = "lbds-detail-meta";
   meta.textContent = [
@@ -338,6 +346,14 @@ export function createAssetDetail(
   license.className = "lbds-asset-license";
   license.textContent = tr("License: {license}", { license: asset.license });
   container.append(license);
+
+  const aiLine = aiNote(asset.ai);
+  if (aiLine !== null) {
+    const note = doc.createElement("p");
+    note.className = "lbds-asset-ai ai-note";
+    note.textContent = aiLine;
+    container.append(note);
+  }
 
   container.append(createInstallSection(doc, asset, options));
 

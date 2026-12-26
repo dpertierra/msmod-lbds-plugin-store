@@ -347,7 +347,7 @@ export function mountMyView(
     }
     linkMessage = result.ok
       ? tr(
-          "Done. In a few minutes you will be a Maintainer; you will get a private Discord message when it is done.",
+          "Done. In a few minutes you will be a Maintainer.",
         )
       : result.error;
     render();

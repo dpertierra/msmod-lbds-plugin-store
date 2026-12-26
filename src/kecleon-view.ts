@@ -6,6 +6,7 @@ import {
 import type { DialogBlock } from "@la-base-de-sky/catalog-core";
 import type { Asset, AssetKind } from "@la-base-de-sky/catalog-schema";
 
+import { aiBadgeLabel, hasAi } from "./ai.js";
 import { createAssetDetail } from "./asset-detail.js";
 import type { AssetDetailDraft } from "./asset-detail.js";
 import { filterAssets, listAssetTags } from "./asset-filters.js";
@@ -115,6 +116,7 @@ export function mountKecleonView(
 
   let query = "";
   let tagFilter = "";
+  let hideAiFilter = false;
   let actionBusy = false;
   let detailAssetId: string | null = null;
   let detailLayer: HTMLElement | null = null;
@@ -150,11 +152,24 @@ export function mountKecleonView(
     render();
   });
 
+  const aiFilter = doc.createElement("input");
+  aiFilter.type = "checkbox";
+  aiFilter.id = "lbds-kecleon-ai-filter";
+  aiFilter.addEventListener("change", () => {
+    hideAiFilter = aiFilter.checked;
+    render();
+  });
+  const aiFilterLabel = doc.createElement("label");
+  aiFilterLabel.className = "ms-checkbox lbds-ai-filter";
+  aiFilterLabel.htmlFor = "lbds-kecleon-ai-filter";
+  const aiFilterText = doc.createElement("span");
+  aiFilterLabel.append(aiFilter, aiFilterText);
+
   const searchField = createField(doc, "", search, "lbds-search");
   const tagField = createField(doc, "", tagSelect);
   const toolbar = doc.createElement("div");
   toolbar.className = "ms-toolbar lbds-filters";
-  toolbar.append(searchField, tagField);
+  toolbar.append(searchField, tagField, aiFilterLabel);
 
   const count = doc.createElement("p");
   count.className = "lbds-count";
@@ -237,6 +252,12 @@ export function mountKecleonView(
     heading.append(open);
     head.append(heading);
     card.append(head);
+    if (hasAi(asset)) {
+      const aiBadge = doc.createElement("span");
+      aiBadge.className = "ms-badge lbds-ai-badge ai-badge";
+      aiBadge.textContent = aiBadgeLabel();
+      card.append(aiBadge);
+    }
 
     const meta = doc.createElement("p");
     meta.className = "lbds-card-meta";
@@ -625,6 +646,8 @@ export function mountKecleonView(
     search.placeholder = tr("Name, description, tag or author");
     setFieldLabel(searchField, tr("Search"));
     setFieldLabel(tagField, tr("Tag"));
+    aiFilterText.textContent = tr("Hide AI content");
+    aiFilter.checked = hideAiFilter;
 
     const index = assets.snapshot.index;
     const allAssets = index?.assets ?? [];
@@ -662,6 +685,7 @@ export function mountKecleonView(
     const visible = filterAssets(snapshot.index.assets, {
       query,
       tag: tagFilter === "" ? null : tagFilter,
+      hideAi: hideAiFilter,
     });
     count.hidden = false;
     count.textContent =

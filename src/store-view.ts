@@ -8,6 +8,7 @@ import {
 import type { ActionKind, ProjectState } from "@la-base-de-sky/catalog-core";
 import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
+import { aiBadgeLabel, hasAi } from "./ai.js";
 import { createSheetUi } from "./dialog.js";
 import { filterResources } from "./filters.js";
 import type { SortOrder, StatusFilter, TypeFilter } from "./filters.js";
@@ -167,6 +168,7 @@ export function mountStoreView(
     status: "all" as StatusFilter,
     type: "all" as TypeFilter,
     sort: "name" as SortOrder,
+    hideAi: false,
   };
   let actionBusy = false;
   let detailResourceId: string | null = null;
@@ -215,13 +217,26 @@ export function mountStoreView(
     render();
   });
 
+  const aiFilter = doc.createElement("input");
+  aiFilter.type = "checkbox";
+  aiFilter.id = "lbds-ai-filter";
+  aiFilter.addEventListener("change", () => {
+    filters.hideAi = aiFilter.checked;
+    render();
+  });
+  const aiFilterLabel = doc.createElement("label");
+  aiFilterLabel.className = "ms-checkbox lbds-ai-filter";
+  aiFilterLabel.htmlFor = "lbds-ai-filter";
+  const aiFilterText = doc.createElement("span");
+  aiFilterLabel.append(aiFilter, aiFilterText);
+
   const searchField = createField(doc, "", search, "lbds-search");
   const statusField = createField(doc, "", statusSelect);
   const typeField = createField(doc, "", typeSelect);
   const sortField = createField(doc, "", sortSelect);
   const toolbar = doc.createElement("div");
   toolbar.className = "ms-toolbar lbds-filters";
-  toolbar.append(searchField, statusField, typeField, sortField);
+  toolbar.append(searchField, statusField, typeField, sortField, aiFilterLabel);
 
   const count = doc.createElement("p");
   count.className = "lbds-count";
@@ -280,6 +295,12 @@ export function mountStoreView(
     });
     title.append(open);
     head.append(title);
+    if (hasAi(resource)) {
+      const aiBadge = doc.createElement("span");
+      aiBadge.className = "ms-badge lbds-ai-badge ai-badge";
+      aiBadge.textContent = aiBadgeLabel();
+      head.append(aiBadge);
+    }
     if (view.badge !== null) {
       const badge = doc.createElement("span");
       badge.className = `ms-badge ${view.state === "update" ? "accent" : "success"}`;
@@ -510,6 +531,8 @@ export function mountStoreView(
     setFieldLabel(statusField, tr("Status"));
     setFieldLabel(typeField, tr("Type"));
     setFieldLabel(sortField, tr("Order by"));
+    aiFilterText.textContent = tr("Hide AI content");
+    aiFilter.checked = filters.hideAi;
     setSelectOptions(statusSelect, [
       { value: "all", label: tr("All") },
       { value: "installed", label: tr("Installed") },

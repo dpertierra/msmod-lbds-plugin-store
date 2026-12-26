@@ -2,6 +2,7 @@
 
 import { inspectZip } from "@la-base-de-sky/catalog-core";
 import type { CatalogIndex } from "@la-base-de-sky/catalog-schema";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SESSION_KEY } from "../src/account.js";
@@ -194,6 +195,48 @@ function addScreenshot(panel: HTMLElement): void {
     configurable: true,
   });
   input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function chooseZipSource(
+  panel: HTMLElement,
+  file: File,
+): Promise<void> {
+  const sourceRadio = panel.querySelector<HTMLInputElement>(
+    'input[name="ms-zip-source"][value="file"]',
+  );
+  if (sourceRadio === null) {
+    throw new Error("missing file source radio");
+  }
+  sourceRadio.checked = true;
+  sourceRadio.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  const input = panel.querySelector<HTMLInputElement>("#ms-zip-file");
+  if (input === null) {
+    throw new Error("missing zip file input");
+  }
+  Object.defineProperty(input, "files", {
+    value: [file],
+    configurable: true,
+  });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+}
+
+function zipFileOf(files: Record<string, string>, name = "plugin.zip"): File {
+  const entries: Record<string, Uint8Array> = {};
+  for (const [path, content] of Object.entries(files)) {
+    entries[path] = strToU8(content);
+  }
+  const bytes = zipSync(entries);
+  return new File([bytes as unknown as BlobPart], name, {
+    type: "application/zip",
+  });
+}
+
+function sendNewPluginForm(panel: HTMLElement): void {
+  setInput(panel, "#ms-name", "Mi plugin");
+  setInput(panel, "#ms-description", "Un plugin para probar.");
+  addScreenshot(panel);
 }
 
 async function openAnonymousTicket(panel: HTMLElement): Promise<void> {
@@ -1019,5 +1062,272 @@ describe("mountSubmitView", () => {
     expect(stored?.fields?.name).toBe("Algo escrito");
     view.dispose();
     expect(fake.storage.has("lbds-submit-draft")).toBe(true);
+  });
+
+  it("shows the publishing guide link in the Enviar tab", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    const link = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a")).find(
+      (anchor) => anchor.textContent === "Guía para publicar",
+    );
+    expect(link).toBeDefined();
+    expect(link?.getAttribute("href")).toBe(
+      "https://wiki.labasedesky.es/pages/publicar-plugins.html#maker-studio",
+    );
+    view.dispose();
+  });
+
+  it("arranges a manually chosen plugin ZIP and sends the arranged copy", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn(async () =>
+      response({ ok: true, issue_url: "https://gitlab.com/i/20" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    await chooseZipSource(panel, zipFileOf({ "script.rb": "puts 'hola'" }));
+    sendNewPluginForm(panel);
+    setInput(panel, "#ms-version", "2.3.0");
+    setInput(panel, "#ms-credits", "Diego");
+    await settle();
+    expect(panel.textContent).toContain(
+      "Lo instalaremos en Plugins/Mi plugin/.",
+    );
+    expect(panel.textContent).toContain(
+      "Crearemos el meta.txt con el nombre, la versión y los créditos del formulario.",
+    );
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    const data = init.body as FormData;
+    const zip = data.get("zip") as File;
+    expect(zip.name).toBe("plugin.zip");
+    const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+    const decoder = new TextDecoder();
+    expect(
+      entries["Plugins/Mi plugin/script.rb"] === undefined
+        ? null
+        : decoder.decode(entries["Plugins/Mi plugin/script.rb"]),
+    ).toBe("puts 'hola'");
+    const meta = decoder.decode(entries["Plugins/Mi plugin/meta.txt"]);
+    expect(meta).toBe(
+      "Name = Mi plugin\nVersion = 2.3.0\nCredits = Diego\n",
+    );
+    view.dispose();
+  });
+
+  it("asks for name and version when the manual ZIP needs meta.txt", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn(async () =>
+      response({ ok: true, issue_url: "https://gitlab.com/i/21" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    await chooseZipSource(panel, zipFileOf({ "script.rb": "puts 'hola'" }));
+    sendNewPluginForm(panel);
+    setInput(panel, "#ms-version", "");
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(panel.textContent).toContain(
+      "Tu ZIP no trae meta.txt. Escribe el nombre del recurso y la versión y lo creamos por ti.",
+    );
+    expect(panel.querySelector<HTMLInputElement>("#ms-version")).not.toBeNull();
+
+    setInput(panel, "#ms-version", "2.0.0");
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    const data = init.body as FormData;
+    const zip = data.get("zip") as File;
+    const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+    const meta = new TextDecoder().decode(
+      entries["Plugins/Mi plugin/meta.txt"],
+    );
+    expect(meta).toContain("Version = 2.0.0");
+    view.dispose();
+  });
+
+  it("arranges a manually chosen new-version ZIP with the catalog's folders", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/my") && init?.method !== "POST") {
+        return response({
+          ok: true,
+          user: SESSION.account.user,
+          discord: null,
+          resources: [
+            { id: "res-1", name: "Mi plugin", type: "plugin", tag: "1.2.0" },
+          ],
+        });
+      }
+      if (url.endsWith("/my/resources/res-1/version")) {
+        return response({ ok: true, issue_url: "https://gitlab.com/i/22" });
+      }
+      return response({ ok: false, error: "No esperado." }, 500);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const store = fakeStore(createFakeFs(), "/juego");
+    (store.snapshot as StoreSnapshot).catalog = {
+      format: 1,
+      generated_at: "2026-01-01T00:00:00Z",
+      builtin_plugins: [],
+      resources: [
+        {
+          id: "res-1",
+          plugins: [
+            { name: "Mi plugin", dir: "Plugins/[LBDS] Mi plugin" },
+          ],
+        },
+      ],
+    } as unknown as CatalogIndex;
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    const view = mountSubmitView(
+      fake.ctx,
+      store,
+      fake.sessions,
+      panel,
+      { initialVersionFor: "res-1" },
+    );
+    await settle();
+
+    await chooseZipSource(
+      panel,
+      zipFileOf({
+        "meta.txt": "Name = Mi plugin\nVersion = 1.3.0\n",
+        "script.rb": "puts 'hola'",
+        "Graphics/a.png": "png",
+      }),
+    );
+    expect(panel.textContent).toContain(
+      "Lo instalaremos en Plugins/[LBDS] Mi plugin/.",
+    );
+    buttonByText(panel, "Enviar versión")?.click();
+    await settle();
+
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/my/resources/res-1/version") &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(post).toBeDefined();
+    const data = (post?.[1] as RequestInit).body as FormData;
+    const zip = data.get("zip") as File;
+    const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+    expect(entries["Plugins/[LBDS] Mi plugin/script.rb"]).toBeDefined();
+    expect(entries["Plugins/[LBDS] Mi plugin/meta.txt"]).toBeDefined();
+    expect(entries["Graphics/a.png"]).toBeDefined();
+    expect(data.get("version")).toBe("1.3.0");
+    view.dispose();
+  });
+
+  it("rejects an AI declaration without parts", async () => {
+    const fake = createFake(SESSION);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    const view = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+
+    setInput(panel, "#ms-name", "Mi plugin");
+    setInput(panel, "#ms-description", "Un plugin para probar.");
+    addScreenshot(panel);
+    panel.querySelector<HTMLInputElement>("#ms-ai")?.click();
+    buttonByText(panel, "Enviar")?.click();
+    await settle();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    const error = panel.querySelector<HTMLElement>('[data-error-for="ai"]');
+    expect(error?.textContent).toBe("Marca qué partes están hechas con IA.");
+    expect(error?.hidden).toBe(false);
+    view.dispose();
+  });
+
+  it("saves and restores the AI declaration in the draft", async () => {
+    const fake = createFake(SESSION);
+    vi.stubGlobal("fetch", vi.fn());
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const first = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    panel.querySelector<HTMLInputElement>("#ms-ai")?.click();
+    panel.querySelector<HTMLInputElement>("#ms-ai-graphics")?.click();
+    panel.querySelector<HTMLInputElement>("#ms-ai-text")?.click();
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const stored = fake.storage.get("lbds-submit-draft") as {
+      fields?: { ai?: string };
+    };
+    expect(stored.fields?.ai).toBe("graphics,text");
+    first.dispose();
+    panel.replaceChildren();
+
+    const second = mountSubmitView(
+      fake.ctx,
+      fakeStore(createFakeFs(), "/juego"),
+      fake.sessions,
+      panel,
+    );
+    await settle();
+    expect(panel.querySelector<HTMLInputElement>("#ms-ai")?.checked).toBe(true);
+    expect(
+      panel.querySelector<HTMLInputElement>("#ms-ai-graphics")?.checked,
+    ).toBe(true);
+    expect(
+      panel.querySelector<HTMLInputElement>("#ms-ai-text")?.checked,
+    ).toBe(true);
+    expect(
+      panel.querySelector<HTMLInputElement>("#ms-ai-code")?.checked,
+    ).toBe(false);
+    second.dispose();
   });
 });

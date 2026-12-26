@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@la-base-de-sky/catalog-core": "1.7.0",
-    "@la-base-de-sky/catalog-schema": "1.7.0"
+    "@la-base-de-sky/catalog-core": "1.8.0",
+    "@la-base-de-sky/catalog-schema": "1.8.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

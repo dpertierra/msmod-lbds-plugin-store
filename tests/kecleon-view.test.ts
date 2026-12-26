@@ -108,6 +108,7 @@ function fixtureAssets(): { index: AssetIndex; assets: Asset[] } {
     },
   });
   const roca = imageAsset("roca-oscura-e5f6", "Roca oscura", {
+    ai: ["graphics"],
     description: "Roca con musgo.",
     tags: ["roca", "naturaleza"],
     credits: ["DPertierra", "Ana"],
@@ -836,5 +837,40 @@ describe("mountKecleonView", () => {
         (button) => button.textContent === "Editar",
       ),
     ).toBe(false);
+  });
+
+  it("labels AI assets in cards and detail and hides them with the AI filter", async () => {
+    const mounted = await mountView();
+    const { panel } = mounted;
+
+    const rocaCard = Array.from(
+      panel.querySelectorAll<HTMLElement>(".lbds-asset-card"),
+    ).find(
+      (card) => card.querySelector(".lbds-card-open")?.textContent === "Roca oscura",
+    );
+    expect(rocaCard?.querySelector(".ai-badge")?.textContent).toBe("Hecho con IA");
+    const florCard = Array.from(
+      panel.querySelectorAll<HTMLElement>(".lbds-asset-card"),
+    ).find(
+      (card) => card.querySelector(".lbds-card-open")?.textContent === "Flor azul",
+    );
+    expect(florCard?.querySelector(".ai-badge")).toBeNull();
+
+    openCard(panel, "Roca oscura");
+    const detail = detailRoot(panel);
+    expect(detail.querySelector(".ai-badge")?.textContent).toBe("Hecho con IA");
+    expect(detail.textContent).toContain("Hecho con IA: gráficos.");
+
+    const filter = panel.querySelector<HTMLInputElement>(
+      "#lbds-kecleon-ai-filter",
+    );
+    expect(filter).not.toBeNull();
+    expect(panel.textContent).toContain("Ocultar contenido con IA");
+    if (filter !== null) {
+      filter.checked = true;
+      filter.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    expect(cardNames(panel)).not.toContain("Roca oscura");
+    expect(cardNames(panel)).toContain("Flor azul");
   });
 });

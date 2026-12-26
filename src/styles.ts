@@ -2170,6 +2170,64 @@ export const CSS = `
   object-fit: contain;
   image-rendering: pixelated;
 }
+
+.ms-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ms-checkbox input {
+  margin: 0;
+}
+
+.lbds-ai-filter {
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: 30px;
+}
+
+.ms-ai-field {
+  gap: 6px;
+}
+
+.ms-ai-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.ms-ai-parts legend {
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ai-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
 `;
 
 /** Injects the store stylesheet, refreshing it when it is out of date. */

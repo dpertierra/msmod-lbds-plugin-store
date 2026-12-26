@@ -1,5 +1,7 @@
 import type { AssetKind } from "@la-base-de-sky/catalog-schema";
 
+import type { AiSelection } from "./ai.js";
+import { createAiFieldElement } from "./ai-field.js";
 import { apiRequest } from "./api.js";
 import {
   allDestSuggestions,
@@ -182,6 +184,7 @@ export function mountAssetManage(
     dest: "",
     filename: "",
   };
+  let aiSelection: AiSelection = { declared: false, parts: [] };
   let file: File | null = null;
   let fileBytes: Uint8Array | null = null;
   let retireReason = "";
@@ -254,6 +257,7 @@ export function mountAssetManage(
       "base_rev",
       "reason",
       "catalog",
+      "ai",
     ]);
     for (const [field, message] of Object.entries(serverFields)) {
       if (known.has(field)) {
@@ -434,6 +438,19 @@ export function mountAssetManage(
       }
       licenseField.append(licenseOptions);
       form.append(licenseField);
+
+      form.append(
+        createAiFieldElement(owner, {
+          idPrefix: "asset-edit",
+          selection: aiSelection,
+          error: fieldErrors["ai"] ?? null,
+          onChange(next) {
+            aiSelection = next;
+            clearFieldError("ai");
+            markDirty();
+          },
+        }),
+      );
 
       const dest = input(owner, "asset-edit-dest", "dest", fields.dest);
       dest.setAttribute("list", "asset-edit-dest-options");
@@ -700,6 +717,8 @@ export function mountAssetManage(
       tags: fields.tags,
       credits: fields.credits,
       license: fields.license,
+      ai: aiSelection.parts,
+      aiDeclared: aiSelection.declared,
       dest: fields.dest,
       filename: fields.filename,
     };
@@ -889,6 +908,10 @@ export function mountAssetManage(
         return;
       }
       fields = assetToFormInput(full);
+      aiSelection = {
+        declared: fields.aiDeclared === true,
+        parts: fields.ai ?? [],
+      };
       currentFilename = full.filename;
       loading = false;
       render();
