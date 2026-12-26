@@ -1840,6 +1840,10 @@ export const CSS = `
   letter-spacing: 2px;
 }
 
+.ms-submit-guide {
+  margin: 6px 0 16px;
+}
+
 .ms-login-intro,
 .ms-resource-name,
 .ms-success-message {
@@ -2180,8 +2184,13 @@ export const CSS = `
   cursor: pointer;
 }
 
-.ms-checkbox input {
+/* Also beats the full-width rules for text inputs in forms and filter bars. */
+.ms-checkbox input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  min-height: 0;
   margin: 0;
+  padding: 0;
 }
 
 .lbds-ai-filter {
