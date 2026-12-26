@@ -154,6 +154,7 @@ export function mountKecleonView(
 
   const aiFilter = doc.createElement("input");
   aiFilter.type = "checkbox";
+  aiFilter.setAttribute("role", "switch");
   aiFilter.id = "lbds-kecleon-ai-filter";
   aiFilter.addEventListener("change", () => {
     hideAiFilter = aiFilter.checked;

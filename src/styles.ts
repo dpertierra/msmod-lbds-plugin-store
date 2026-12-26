@@ -2195,8 +2195,55 @@ export const CSS = `
 
 .lbds-ai-filter {
   flex: 0 0 auto;
-  align-self: center;
-  min-height: 30px;
+  align-self: flex-end;
+  gap: 8px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+
+/* The filter is drawn as a switch, level with the selects beside it. */
+.lbds-ai-filter input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  cursor: pointer;
+}
+
+.lbds-ai-filter input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 120ms ease-out;
+}
+
+.lbds-ai-filter input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.lbds-ai-filter input[type="checkbox"]:checked::after {
+  background: #fff;
+  transform: translateX(14px);
+}
+
+.lbds-ai-filter input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lbds-ai-filter input[type="checkbox"]::after {
+    transition: none;
+  }
 }
 
 .ms-ai-field {

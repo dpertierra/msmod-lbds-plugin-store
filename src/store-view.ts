@@ -219,6 +219,7 @@ export function mountStoreView(
 
   const aiFilter = doc.createElement("input");
   aiFilter.type = "checkbox";
+  aiFilter.setAttribute("role", "switch");
   aiFilter.id = "lbds-ai-filter";
   aiFilter.addEventListener("change", () => {
     filters.hideAi = aiFilter.checked;
