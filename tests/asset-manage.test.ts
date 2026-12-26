@@ -452,4 +452,46 @@ describe("Mis imágenes y audio", () => {
     expect(panel.textContent).toContain("Flor azul");
     view.dispose();
   });
+
+  it("loads the AI declaration when editing an asset and keeps it on save", async () => {
+    const assetWithAi = fullAsset({ ai: ["code", "graphics"] });
+    const { panel, view, fetchMock } = await mount({
+      assetsIndex: assetIndex([assetWithAi]),
+      post: (url, init) => {
+        if (url.endsWith("/my/assets/flor-azul-c3d4/edit") && init.method === "POST") {
+          return response({ ok: true, issue_url: "https://gitlab.com/i/51" });
+        }
+        return null;
+      },
+    });
+
+    buttonByText(panel, "Editar ficha")?.click();
+    await settle();
+
+    expect(
+      panel.querySelector<HTMLInputElement>("#asset-edit-ai")?.checked,
+    ).toBe(true);
+    expect(
+      panel.querySelector<HTMLInputElement>("#asset-edit-ai-code")?.checked,
+    ).toBe(true);
+    expect(
+      panel.querySelector<HTMLInputElement>("#asset-edit-ai-graphics")?.checked,
+    ).toBe(true);
+
+    buttonByText(panel, "Guardar ficha")?.click();
+    await settle();
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/my/assets/flor-azul-c3d4/edit") &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(post).toBeDefined();
+    const data = (post?.[1] as RequestInit).body as FormData;
+    const catalog = JSON.parse(String(data.get("catalog"))) as Record<
+      string,
+      unknown
+    >;
+    expect(catalog["ai"]).toEqual(["code", "graphics"]);
+    view.dispose();
+  });
 });

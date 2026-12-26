@@ -12,6 +12,8 @@ export interface FilterOptions {
   status: StatusFilter;
   type: TypeFilter;
   sort: SortOrder;
+  /** Hide resources that declare any AI-made part. */
+  hideAi?: boolean;
 }
 
 /** Lowercase, without accents and with collapsed whitespace. */
@@ -90,6 +92,7 @@ export function filterResources(
   options: FilterOptions,
 ): Resource[] {
   const visible = resources
+    .filter((resource) => !(options.hideAi === true && (resource.ai?.length ?? 0) > 0))
     .filter(
       (resource) => options.type === "all" || resource.type === options.type,
     )

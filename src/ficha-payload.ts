@@ -1,5 +1,8 @@
 import { parseCredits, parseTags } from "@la-base-de-sky/catalog-core";
 import type { FichaType } from "@la-base-de-sky/catalog-core";
+import type { AiPart } from "@la-base-de-sky/catalog-schema";
+
+import { orderAiParts } from "./ai.js";
 
 import { tr } from "./i18n.js";
 
@@ -18,6 +21,7 @@ export interface SubmissionInput {
   tags: string;
   credits: string;
   license: string;
+  ai?: AiPart[];
   website: string;
   url: string;
   instructions: string;
@@ -39,6 +43,10 @@ export function submissionPayload(
   const license = input.license.trim();
   if (license !== "") {
     payload["license"] = license;
+  }
+  const ai = orderAiParts(input.ai ?? []);
+  if (ai.length > 0) {
+    payload["ai"] = ai;
   }
   const website = input.website.trim();
   if (website !== "") {
@@ -93,6 +101,8 @@ export function fieldLabel(field: string): string {
       return tr("Credits");
     case "license":
       return tr("License");
+    case "ai":
+      return tr("AI");
     case "website":
       return tr("Website");
     case "url":

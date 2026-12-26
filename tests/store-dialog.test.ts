@@ -708,4 +708,63 @@ describe("createStoreDialog", () => {
       vi.resetModules();
     }
   });
+
+  it("shows the AI badge and note and filters resources with AI", () => {
+    const aiResource: Resource = {
+      ...resource(),
+      id: "ai-plugin",
+      name: "Plugin con IA",
+      ai: ["graphics", "code"],
+    };
+    const plainResource: Resource = {
+      ...resource(),
+      id: "plain-plugin",
+      name: "Plugin sin IA",
+    };
+    const catalog = {
+      format: 1,
+      generated_at: "2026-01-01T00:00:00Z",
+      builtin_plugins: [],
+      resources: [aiResource, plainResource],
+    } as unknown as CatalogIndex;
+    const base = populatedStore();
+    const store = fakeStore({
+      ...base.snapshot,
+      catalog,
+    });
+    const fake = createFakeContext();
+    const dialog = createStoreDialog(fake.ctx, store);
+    dialog.open();
+    const body = fake.body() as HTMLElement;
+
+    const cards = Array.from(
+      body.querySelectorAll<HTMLElement>(".lbds-card"),
+    );
+    const aiCard = cards.find(
+      (card) => card.querySelector(".lbds-card-open")?.textContent === "Plugin con IA",
+    );
+    expect(aiCard?.querySelector(".ai-badge")?.textContent).toBe("Hecho con IA");
+    const plainCard = cards.find(
+      (card) => card.querySelector(".lbds-card-open")?.textContent === "Plugin sin IA",
+    );
+    expect(plainCard?.querySelector(".ai-badge")).toBeNull();
+
+    aiCard?.querySelector<HTMLButtonElement>(".lbds-card-open")?.click();
+    const detail = body.querySelector<HTMLElement>(".lbds-detail");
+    expect(detail?.querySelector(".ai-badge")?.textContent).toBe("Hecho con IA");
+    expect(detail?.textContent).toContain("Hecho con IA: código, gráficos.");
+
+    const filter = body.querySelector<HTMLInputElement>("#lbds-ai-filter");
+    expect(filter).not.toBeNull();
+    expect(body.textContent).toContain("Ocultar contenido con IA");
+    if (filter !== null) {
+      filter.checked = true;
+      filter.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    const names = Array.from(
+      body.querySelectorAll<HTMLButtonElement>(".lbds-card-open"),
+    ).map((button) => button.textContent);
+    expect(names).toEqual(["Plugin sin IA"]);
+    dialog.dispose();
+  });
 });

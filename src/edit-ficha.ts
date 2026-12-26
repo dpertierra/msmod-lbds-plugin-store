@@ -4,6 +4,14 @@ import {
   validateFicha,
 } from "@la-base-de-sky/catalog-core";
 
+import {
+  aiFieldError,
+  orderAiParts,
+  selectedAiParts,
+  toAiParts,
+  type AiSelection,
+} from "./ai.js";
+import { createAiFieldElement } from "./ai-field.js";
 import { apiRequest } from "./api.js";
 import { confirmDialog } from "./confirm.js";
 import { withPreservedScroll } from "./dialog.js";
@@ -221,6 +229,7 @@ export function mountEditFicha(
     url: "",
   };
 
+  let aiSelection: AiSelection = { declared: false, parts: [] };
   let current: CatalogScreenshot[] = [];
   const kept = new Set<string>();
   let added: NewScreenshot[] = [];
@@ -364,6 +373,7 @@ export function mountEditFicha(
       tags: read("tags"),
       credits: read("credits"),
       license: read("license"),
+      ai: selectedAiParts(aiSelection),
       website: read("website"),
       url: read("url"),
     };
@@ -455,7 +465,12 @@ export function mountEditFicha(
         fieldErrors["screenshots"] = message;
         continue;
       }
-      if (field in fields || field === "screenshots" || field === "type") {
+      if (
+        field in fields ||
+        field === "screenshots" ||
+        field === "type" ||
+        field === "ai"
+      ) {
         fieldErrors[field] = message;
         continue;
       }
@@ -1078,6 +1093,21 @@ export function mountEditFicha(
     licenseField.append(options);
     form.append(licenseField);
 
+    const aiField = createAiFieldElement(owner, {
+      idPrefix: "edit",
+      selection: aiSelection,
+      error: fieldErrors["ai"] ?? null,
+      onChange(next) {
+        aiSelection = next;
+        markDirty();
+        if (fieldErrors["ai"] !== undefined) {
+          delete fieldErrors["ai"];
+          paintErrors();
+        }
+      },
+    });
+    form.append(aiField);
+
     const website = textControl(owner, "edit-website", "website");
     if (website instanceof HTMLInputElement) {
       website.type = "url";
@@ -1245,6 +1275,17 @@ export function mountEditFicha(
 
   function validateEdit(input: SubmissionInput): Record<string, string> {
     const payload = submissionPayload(input);
+    const aiError = aiFieldError(aiSelection);
+    if (aiError !== null) {
+      return { ...validateEditFields(input, payload), ai: aiError };
+    }
+    return validateEditFields(input, payload);
+  }
+
+  function validateEditFields(
+    input: SubmissionInput,
+    payload: Record<string, unknown>,
+  ): Record<string, string> {
     const kept = keptPaths();
     const validationFicha: Record<string, unknown> = {
       schema: 1,
@@ -1286,6 +1327,8 @@ export function mountEditFicha(
     fields.tags = asStringArray(ficha?.["tags"]).join(", ");
     fields.credits = asStringArray(ficha?.["credits"]).join("\n");
     fields.license = asString(ficha?.["license"]);
+    const ai = orderAiParts(toAiParts(ficha?.["ai"]));
+    aiSelection = { declared: ai.length > 0, parts: ai };
     fields.website = asString(ficha?.["website"]);
     fields.url = asString(ficha?.["url"]);
     fields.instructions = asString(ficha?.["instructions"]);

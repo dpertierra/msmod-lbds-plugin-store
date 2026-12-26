@@ -114,6 +114,19 @@ describe("filterAssets", () => {
     ).toEqual([]);
   });
 
+  it("hides assets with an AI declaration when asked", () => {
+    const aiAsset = asset("flor-ia-a1b2", "Flor con IA", {
+      ai: ["graphics"],
+    });
+    const result = filterAssets([aiAsset, ...assets], {
+      query: "",
+      tag: null,
+      hideAi: true,
+    });
+    expect(result.map((item) => item.id)).not.toContain("flor-ia-a1b2");
+    expect(result).toHaveLength(3);
+  });
+
   it("lists the unique tags sorted in Spanish", () => {
     expect(listAssetTags(assets)).toEqual([
       "flor",

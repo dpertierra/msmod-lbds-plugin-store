@@ -78,6 +78,19 @@ describe("validateAssetForm", () => {
     expect(errors["filename"]).toBeDefined();
   });
 
+  it("valida la declaración de IA marcada sin partes", () => {
+    expect(
+      validateAssetForm(
+        validInput({ aiDeclared: true, ai: [] }),
+      )["ai"],
+    ).toBe("Mark which parts were made with AI.");
+    expect(
+      validateAssetForm(
+        validInput({ aiDeclared: true, ai: ["graphics", "code"] }),
+      ),
+    ).toEqual({});
+  });
+
   it("conserva la extensión actual al editar una ficha", () => {
     const errors = validateAssetForm(validInput({ filename: "arbol.jpg" }), {
       currentFilename: "arbol.png",
@@ -174,6 +187,19 @@ describe("sugerencias y valores por defecto", () => {
     expect(defaultAssetDest("image")).toBe("Graphics");
     expect(defaultAssetDest("audio")).toBe("Audio");
     expect(defaultAssetDest("")).toBe("");
+  });
+});
+
+describe("declaración de IA en la ficha", () => {
+  it("incluye ai ordenado solo si tiene partes", () => {
+    expect(
+      assetFormCatalog(
+        validInput({ ai: ["text", "code"], aiDeclared: true }),
+      )["ai"],
+    ).toEqual(["code", "text"]);
+    expect(
+      assetFormCatalog(validInput({ ai: ["code"], aiDeclared: false })),
+    ).not.toHaveProperty("ai");
   });
 });
 

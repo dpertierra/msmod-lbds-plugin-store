@@ -2,6 +2,7 @@ import { resourceStatus, statusView } from "@la-base-de-sky/catalog-core";
 import type { ActionKind, ProjectState } from "@la-base-de-sky/catalog-core";
 import type { Resource, ResourceType } from "@la-base-de-sky/catalog-schema";
 
+import { aiBadgeLabel, aiNote, hasAi } from "./ai.js";
 import { isSpanish, tr } from "./i18n.js";
 import { renderMarkdownPreview } from "./instructions-preview.js";
 
@@ -403,6 +404,13 @@ export function createResourceDetail(
   title.textContent = resource.name;
   container.append(title);
 
+  if (hasAi(resource)) {
+    const aiBadge = doc.createElement("span");
+    aiBadge.className = "ms-badge lbds-detail-ai-badge ai-badge";
+    aiBadge.textContent = aiBadgeLabel();
+    container.append(aiBadge);
+  }
+
   const metaParts = [typeLabel(resource.type)];
   if (resource.release !== null) {
     metaParts.push(`v${resource.release.tag}`);
@@ -510,9 +518,18 @@ export function createResourceDetail(
       linkButton(doc, tr("View in GitLab"), resource.repo_url),
     );
   }
-  if (facts.childNodes.length > 0) {
+  const aiLine = aiNote(resource.ai);
+  if (facts.childNodes.length > 0 || aiLine !== null) {
     const info = appendSection(doc, container, tr("Information"));
-    info.append(facts);
+    if (facts.childNodes.length > 0) {
+      info.append(facts);
+    }
+    if (aiLine !== null) {
+      const note = doc.createElement("p");
+      note.className = "lbds-detail-ai ai-note";
+      note.textContent = aiLine;
+      info.append(note);
+    }
   }
 
   if (resource.release !== null && resource.release.notes.trim() !== "") {

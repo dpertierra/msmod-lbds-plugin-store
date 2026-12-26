@@ -48,8 +48,8 @@ export const ES: Record<string, string> = {
     "¿Lo enviaste sin cuenta? Escribe tu código de gestión",
   "Discard": "Descartar",
   "Discard draft": "Descartar borrador",
-  "Done. In a few minutes you will be a Maintainer; you will get a private Discord message when it is done.":
-    "Listo. En unos minutos serás Maintainer; te llegará un mensaje privado por Discord cuando esté hecho.",
+  "Done. In a few minutes you will be a Maintainer.":
+    "Listo. En unos minutos serás Maintainer.",
   "Discard the submission": "Descartar el envío",
   "Edit entry": "Editar ficha",
   "Edit on the web": "Editar en la web",
@@ -434,4 +434,21 @@ export const ES: Record<string, string> = {
   "Zoom": "Zoom",
   "⋯ 1 unchanged line ⋯": "⋯ 1 línea igual ⋯",
   "⋯ {count} unchanged lines ⋯": "⋯ {count} líneas iguales ⋯",
+  "Code": "Código",
+  "Text": "Textos",
+  "Which parts?": "¿Qué partes?",
+  "AI": "IA",
+  "Made with AI": "Hecho con IA",
+  "Mark which parts were made with AI.":
+    "Marca qué partes están hechas con IA.",
+  "Some of this resource was made with AI":
+    "Algo de este recurso está hecho con IA",
+  "Your ZIP has no meta.txt. Write the resource name and version and we will create it for you.":
+    "Tu ZIP no trae meta.txt. Escribe el nombre del recurso y la versión y lo creamos por ti.",
+  "We will create meta.txt with the name, version and credits from the form.":
+    "Crearemos el meta.txt con el nombre, la versión y los créditos del formulario.",
+  "We will install it in {folder}/.":
+    "Lo instalaremos en {folder}/.",
+  "Guide to publish": "Guía para publicar",
+  "Hide AI content": "Ocultar contenido con IA",
 };

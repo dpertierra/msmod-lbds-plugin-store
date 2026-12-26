@@ -223,6 +223,28 @@ describe("filterResources", () => {
     ]);
   });
 
+  it("hides resources with an AI declaration when asked", () => {
+    const aiResource = resource("ai", "Con IA", "plugin", {
+      ai: ["code", "graphics"],
+    });
+    const result = filterResources(
+      [aiResource, ...resources],
+      projectState,
+      { ...everything, hideAi: true },
+    );
+    expect(result.map((item) => item.id)).toEqual([
+      "updatable",
+      "external",
+      "installed",
+      "fresh",
+    ]);
+    expect(
+      filterResources([aiResource, ...resources], projectState, everything).map(
+        (item) => item.id,
+      ),
+    ).toContain("ai");
+  });
+
   it("combines text and status filters", () => {
     const result = filterResources(resources, projectState, {
       query: "nuevo",

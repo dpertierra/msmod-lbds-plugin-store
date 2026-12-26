@@ -1840,6 +1840,10 @@ export const CSS = `
   letter-spacing: 2px;
 }
 
+.ms-submit-guide {
+  margin: 6px 0 16px;
+}
+
 .ms-login-intro,
 .ms-resource-name,
 .ms-success-message {
@@ -2169,6 +2173,121 @@ export const CSS = `
   border-radius: 4px;
   object-fit: contain;
   image-rendering: pixelated;
+}
+
+.ms-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Also beats the full-width rules for text inputs in forms and filter bars. */
+.ms-checkbox input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.lbds-ai-filter {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  gap: 8px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+
+/* The filter is drawn as a switch, level with the selects beside it. */
+.lbds-ai-filter input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  cursor: pointer;
+}
+
+/* The editor draws a tick on every checked checkbox. */
+.lbds-ai-filter input[type="checkbox"]::before {
+  content: none;
+}
+
+.lbds-ai-filter input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 120ms ease-out;
+}
+
+.lbds-ai-filter input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.lbds-ai-filter input[type="checkbox"]:checked::after {
+  background: #fff;
+  transform: translateX(14px);
+}
+
+.lbds-ai-filter input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lbds-ai-filter input[type="checkbox"]::after {
+    transition: none;
+  }
+}
+
+.ms-ai-field {
+  gap: 6px;
+}
+
+.ms-ai-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.ms-ai-parts legend {
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ai-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 `;
 

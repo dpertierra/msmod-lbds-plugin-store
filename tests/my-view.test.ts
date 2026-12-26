@@ -450,8 +450,79 @@ describe("mountMyView", () => {
     await settle();
 
     expect(panel.textContent).toContain(
-      "Listo. En unos minutos serás Maintainer",
+      "Listo. En unos minutos serás Maintainer.",
     );
+    expect(panel.textContent).not.toContain("mensaje privado");
+    view.dispose();
+  });
+
+  it("loads the AI declaration when editing and keeps it on save", async () => {
+    const fake = createFake();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/catalog") && init?.method === "POST") {
+        return response({ ok: true, issue_url: "https://gitlab.com/i/11" });
+      }
+      if (url.includes("/catalog")) {
+        return response({
+          ok: true,
+          catalog: {
+            schema: 1,
+            type: "plugin",
+            name: "Mi plugin",
+            description: "Un plugin para probar.",
+            tags: [],
+            ai: ["graphics", "code"],
+            screenshots: ["docs/capturas/1.png"],
+          },
+          screenshots: [
+            { path: "docs/capturas/1.png", url: "https://example.com/1.png" },
+          ],
+        });
+      }
+      return response(fullResponse());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await fake.sessions.load();
+    const panel = document.createElement("div");
+    document.body.append(panel);
+
+    const view = mountMyView(fake.ctx, fake.sessions, panel, {
+      onUploadVersion: vi.fn(),
+    });
+    await settle();
+    buttonByText(
+      cardFor(panel, "Mi plugin") as HTMLElement,
+      "Editar ficha",
+    )?.click();
+    await settle();
+
+    const declared = document.querySelector<HTMLInputElement>("#edit-ai");
+    expect(declared?.checked).toBe(true);
+    expect(
+      document.querySelector<HTMLInputElement>("#edit-ai-code")?.checked,
+    ).toBe(true);
+    expect(
+      document.querySelector<HTMLInputElement>("#edit-ai-graphics")?.checked,
+    ).toBe(true);
+    expect(
+      document.querySelector<HTMLInputElement>("#edit-ai-audio")?.checked,
+    ).toBe(false);
+
+    buttonByText(document.body, "Guardar ficha")?.click();
+    await settle();
+
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        url.includes("/catalog") &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(post).toBeDefined();
+    const data = (post?.[1] as RequestInit).body as FormData;
+    const catalog = JSON.parse(String(data.get("catalog"))) as Record<
+      string,
+      unknown
+    >;
+    expect(catalog["ai"]).toEqual(["code", "graphics"]);
     view.dispose();
   });
 });
