@@ -2213,6 +2213,11 @@ export const CSS = `
   cursor: pointer;
 }
 
+/* The editor draws a tick on every checked checkbox. */
+.lbds-ai-filter input[type="checkbox"]::before {
+  content: none;
+}
+
 .lbds-ai-filter input[type="checkbox"]::after {
   content: "";
   position: absolute;
