@@ -77,6 +77,28 @@ describe("file conflict layout and PNG preview", () => {
   });
 });
 
+describe("markdown tables and horizontal rules", () => {
+  it("styles GFM tables in detail markdown, sanitized HTML and instruction previews", () => {
+    expect(CSS).toContain(".lbds-md-table {\n  margin: 0 0 8px;\n  overflow-x: auto;\n}");
+    expect(CSS).toContain(".lbds-detail-html table {\n  display: block;\n  overflow-x: auto;");
+    expect(CSS).toContain(".lbds-detail-markdown table,");
+    expect(CSS).toContain(".lbds-detail-html table,");
+    expect(CSS).toContain(".ms-preview-instructions table");
+    expect(CSS).toContain("border-collapse: collapse");
+    expect(CSS).toContain("padding: 4px 8px");
+    expect(CSS).toContain("vertical-align: top");
+    expect(CSS).toContain("overflow-wrap: normal");
+    expect(CSS).toContain("background: var(--bg-primary)");
+  });
+
+  it("draws horizontal rules with the border color", () => {
+    expect(CSS).toContain(".lbds-detail-markdown hr,");
+    expect(CSS).toContain(".lbds-detail-html hr,");
+    expect(CSS).toContain(".ms-preview-instructions hr");
+    expect(CSS).toContain("border-top: 1px solid var(--border)");
+  });
+});
+
 describe("removeStyles", () => {
   it("removes the stylesheet", () => {
     ensureStyles(document);

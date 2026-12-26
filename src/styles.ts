@@ -722,18 +722,54 @@ export const CSS = `
   border-radius: 4px;
 }
 
-.lbds-detail-html table {
-  width: 100%;
-  border-collapse: collapse;
+.lbds-md-table {
   margin: 0 0 8px;
+  overflow-x: auto;
 }
 
+.lbds-detail-markdown table,
+.lbds-detail-html table,
+.ms-preview-instructions table {
+  width: 100%;
+  margin: 0 0 8px;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.lbds-md-table table {
+  margin: 0;
+}
+
+.lbds-detail-html table {
+  display: block;
+  overflow-x: auto;
+}
+
+.lbds-detail-markdown th,
+.lbds-detail-markdown td,
 .lbds-detail-html th,
-.lbds-detail-html td {
-  padding: 4px 6px;
+.lbds-detail-html td,
+.ms-preview-instructions th,
+.ms-preview-instructions td {
+  padding: 4px 8px;
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.lbds-detail-markdown th,
+.lbds-detail-html th,
+.ms-preview-instructions th {
+  background: var(--bg-primary);
+}
+
+.lbds-detail-markdown hr,
+.lbds-detail-html hr,
+.ms-preview-instructions hr {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 .lbds-detail-html a,
